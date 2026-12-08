@@ -39,8 +39,11 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--install-vad") {
         std::process::exit(args.get(i + 1).map_or(87, |inf| vad::install_elevated(std::path::Path::new(inf))) as i32);
     }
-    let Some(first_pipe) = pipe::claim() else { return }; // another engine is running
+    // After an update the old engine may still be shutting down: wait for it to free the pipe.
+    let tries = if std::env::args().any(|a| a == "--updated") { 100 } else { 1 };
+    let Some(first_pipe) = (0..tries).find_map(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(100)); } pipe::claim() }) else { return }; // another engine is running
     sys::com_init();
+    join_app_job();
     let st = state::State::load();
     ogg_core::i18n::set_language(&st.settings.language);
     let (hid_tx, hid_rx) = mpsc::channel();
@@ -56,20 +59,46 @@ fn main() {
         pipe::serve(first_pipe, move |r| c2.lock().unwrap().handle(r))
     }).unwrap();
 
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    if let Some(d) = &exe_dir { update::cleanup(d); }
+    // Taken now: once an update renames the running exe, current_exe() may name the .old file.
+    let engine_exe = exe_dir.as_ref().map(|d| d.join("open-gg-engine.exe"));
     let c3 = ctl.clone();
+    let (upd_tx, upd_rx) = mpsc::channel::<bool>();
+    ctl.lock().unwrap().update_tx = Some(upd_tx);
     std::thread::Builder::new().name("ogg-update".into()).spawn(move || {
+        use ogg_core::ipc::UpdateState;
         let mut last: Option<Instant> = None;
+        let mut wait = Duration::ZERO; // the daily check runs at startup
         loop {
-            let on = c3.lock().unwrap().st.settings.check_updates;
-            if on && last.is_none_or(|l| l.elapsed() > Duration::from_secs(24 * 3600)) {
-                last = Some(Instant::now());
-                let u = update::check(); // off the controller lock: curl can take seconds
-                c3.lock().unwrap().set_update(u);
+            // A request from the window (check now / install), or the daily check. Network work stays off the controller lock.
+            let install = match upd_rx.recv_timeout(std::mem::replace(&mut wait, Duration::from_secs(600))) {
+                Ok(i) => Some(i),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            };
+            if install == Some(true) {
+                let url = c3.lock().unwrap().update.as_ref().and_then(|u| u.asset_url.clone());
+                let r = match (url, &exe_dir) { (Some(u), Some(d)) => update::install(&u, d), _ => Err("no download".into()) };
+                let mut c = c3.lock().unwrap();
+                match r {
+                    Ok(()) => { c.set_update_state(UpdateState::Restarting); c.restart = true; c.quit = true; }
+                    Err(e) => c.set_update_state(UpdateState::Failed(e)),
+                }
+                continue;
             }
-            std::thread::sleep(Duration::from_secs(600));
+            let due = c3.lock().unwrap().st.settings.check_updates && last.is_none_or(|l| l.elapsed() > Duration::from_secs(24 * 3600));
+            if install.is_none() && !due { continue; }
+            last = Some(Instant::now());
+            c3.lock().unwrap().set_update_state(UpdateState::Checking);
+            let r = update::check(env!("CARGO_PKG_VERSION"));
+            let mut c = c3.lock().unwrap();
+            match r {
+                Ok(u) => { c.set_update(u); c.set_update_state(UpdateState::Checked); }
+                Err(e) => c.set_update_state(UpdateState::Failed(e)),
+            }
         }
     }).unwrap();
-
     let (wake_tx, wake_rx) = mpsc::channel();
     let tw = Mutex::new(wake_tx.clone());
     let mut tray = Tray::spawn(Config {
@@ -182,8 +211,17 @@ fn main() {
         }
     }
     keys.set(&[]);
+    let (restart, window) = { let c = ctl.lock().unwrap(); (c.restart, c.window_open()) };
+    if restart { let _ = fastframe_instance::Slot::new(UI_SLOT).send("quit"); } // a window this engine did not start
     if let Some(mut c) = ui { let _ = c.kill(); }
     ctl.lock().unwrap().shutdown();
+    if restart {
+        // The exe was replaced on disk; start the new one (it reopens the window if one was open).
+        let mut cmd = std::process::Command::new(engine_exe.unwrap_or_default());
+        cmd.arg("--updated");
+        if !window { cmd.arg("--hidden"); }
+        let _ = cmd.spawn();
+    }
 }
 
 /// Runs a hotkey or tray action. Returns the new on/off state when it toggled something.
@@ -202,6 +240,19 @@ fn run_action(c: &mut controller::Controller, a: Action, ui: &mut Option<std::pr
 /// The activation sound for a toggled state, if sounds are on.
 fn feedback(s: &AppSettings, on: Option<bool>) {
     if let Some(on) = on.filter(|_| s.sounds) { sounds::play(if on { s.sound_on } else { s.sound_off }, on, s.sound_volume); }
+}
+
+/// Puts this process in a job unless it is already in one. Children (the engine, the window) inherit it,
+/// so Task Manager lists OpenGG as one app whichever process starts first. The job has no limits.
+fn join_app_job() {
+    use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: plain calls on our own process; the job handle stays open for the process lifetime on purpose.
+    unsafe {
+        let mut inside = windows::core::BOOL(0);
+        if IsProcessInJob(GetCurrentProcess(), None, &mut inside).is_ok() && inside.as_bool() { return; }
+        if let Ok(j) = CreateJobObjectW(None, None) { let _ = AssignProcessToJobObject(j, GetCurrentProcess()); }
+    }
 }
 
 /// Brings the running window to the front, or starts it.

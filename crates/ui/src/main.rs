@@ -134,7 +134,9 @@ impl App {
     }
 
     fn poll(&mut self, force: bool) {
-        if !force && self.last_snap.elapsed() < Duration::from_millis(700) { return; }
+        // Faster while waiting on the headset or the update check, so their results show at once.
+        let waiting = !self.hs_pending.is_empty() || matches!(self.snap.update_state, ogg_core::ipc::UpdateState::Checking | ogg_core::ipc::UpdateState::Installing);
+        if !force && self.last_snap.elapsed() < Duration::from_millis(if waiting { 100 } else { 700 }) { return; }
         self.last_snap = Instant::now();
         let since = if force { 0 } else { self.snap.revision };
         if let Some(Reply::Snapshot(Some(s))) = self.call(Request::Snapshot { since }) { self.snap = *s; }
@@ -222,19 +224,29 @@ fn trim_memory() {
     unsafe { let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); }
 }
 
-/// The title bar drawn in the window: drag to move, double-click to maximize, and the three window buttons.
-fn titlebar(ui: &mut Ui) {
-    egui::Panel::top("titlebar").exact_size(34.0).resizable(false).show_separator_line(false).frame(Frame::new().fill(pal().sidebar)).show(ui, |ui| {
-        let ctx = ui.ctx().clone();
-        let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-        let bar = ui.max_rect();
-        let drag = ui.interact(bar, egui::Id::unique("titlebar_drag"), egui::Sense::click_and_drag());
-        if drag.double_clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max)); }
-        else if drag.drag_started_by(egui::PointerButton::Primary) { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
-        let (w, s) = (46.0, 5.0); // button width, icon half-size
-        for (i, kind) in [0, 1, 2].into_iter().enumerate() {
-            let r = egui::Rect::from_min_size(egui::pos2(bar.max.x - w * (i + 1) as f32, bar.min.y), vec2(w, bar.height()));
-            let resp = ui.interact(r, egui::Id::unique(("titlebar_btn", kind)), egui::Sense::click());
+/// Height of the built-in title bar strip: drag to move, double-click to maximize.
+const TITLEBAR: f32 = 34.0;
+
+/// The built-in title bar has no band of its own: the sidebar and the page run to the top of the window and
+/// this strip over them moves the window. Registered before the panels, so their widgets still get clicks.
+fn titlebar_drag(ui: &mut Ui) {
+    let ctx = ui.ctx().clone();
+    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let bar = egui::Rect::from_min_size(ui.max_rect().min, vec2(ui.max_rect().width(), TITLEBAR));
+    let drag = ui.interact(bar, egui::Id::unique("titlebar_drag"), egui::Sense::click_and_drag());
+    if drag.double_clicked() { ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!max)); }
+    else if drag.drag_started_by(egui::PointerButton::Primary) { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag); }
+}
+
+/// Minimize, maximize and close, drawn over the top-right corner of the page.
+fn window_buttons(ctx: &egui::Context) {
+    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+    let (w, s) = (46.0, 5.0); // button width, icon half-size
+    let right = ctx.content_rect().max.x;
+    egui::Area::new(egui::Id::unique("window_buttons")).order(egui::Order::Middle).fixed_pos(egui::pos2(right - 3.0 * w, 0.0)).show(ctx, |ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        ui.horizontal(|ui| for kind in [2, 1, 0] {
+            let (r, resp) = ui.allocate_exact_size(vec2(w, TITLEBAR), egui::Sense::click());
             let p = ui.painter();
             if resp.hovered() { p.rect_filled(r, 0.0, if kind == 0 { Color32::from_rgb(196, 43, 28) } else { pal().panel2 }); }
             let col = if resp.hovered() && kind == 0 { Color32::WHITE } else { pal().text };
@@ -252,7 +264,7 @@ fn titlebar(ui: &mut Ui) {
             if resp.clicked() {
                 ctx.send_viewport_cmd(match kind { 0 => egui::ViewportCommand::Close, 1 => egui::ViewportCommand::Maximized(!max), _ => egui::ViewportCommand::Minimized(true) });
             }
-        }
+        });
     });
 }
 
@@ -405,16 +417,20 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_millis(700));
         }
 
-        if !self.snap.settings.native_titlebar { titlebar(ui); }
+        let custom = !self.snap.settings.native_titlebar;
+        if custom { titlebar_drag(ui); }
         if self.setup.is_some() {
             egui::CentralPanel::default().frame(Frame::new().fill(pal().bg).inner_margin(0)).show(ui, |ui| setup::show(self, ui));
+            if custom { window_buttons(&ctx); }
             overlays(self, &ctx);
             return;
         }
         egui::Panel::left("nav").exact_size(220.0).resizable(false).show_separator_line(false)
             .frame(Frame::new().fill(pal().sidebar).inner_margin(egui::Margin::symmetric(12, 0)))
             .show(ui, |ui| sidebar(self, ui));
-        egui::CentralPanel::default().frame(Frame::new().fill(pal().bg).inner_margin(egui::Margin::same(20))).show(ui, |ui| {
+        // With the built-in title bar the page starts below its strip, so nothing on it sits under the window buttons.
+        let top = if custom { TITLEBAR as i8 } else { 20 };
+        egui::CentralPanel::default().frame(Frame::new().fill(pal().bg).inner_margin(egui::Margin { left: 20, right: 20, top, bottom: 20 })).show(ui, |ui| {
             about::pill(self, ui);
             banners(self, ui);
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.tab {
@@ -425,7 +441,21 @@ impl eframe::App for App {
                 Tab::About => about::show(self, ui),
             });
         });
+        if custom { window_buttons(&ctx); }
         overlays(self, &ctx);
+    }
+}
+
+/// Puts this process in a job unless it is already in one. Children (the engine, the window) inherit it,
+/// so Task Manager lists OpenGG as one app whichever process starts first. The job has no limits.
+fn join_app_job() {
+    use windows::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    // SAFETY: plain calls on our own process; the job handle stays open for the process lifetime on purpose.
+    unsafe {
+        let mut inside = windows::core::BOOL(0);
+        if IsProcessInJob(GetCurrentProcess(), None, &mut inside).is_ok() && inside.as_bool() { return; }
+        if let Ok(j) = CreateJobObjectW(None, None) { let _ = AssignProcessToJobObject(j, GetCurrentProcess()); }
     }
 }
 
@@ -438,6 +468,7 @@ fn main() -> eframe::Result {
     let show_req = Arc::new(AtomicBool::new(false));
     let sr = show_req.clone();
     let _guard = match fastframe_instance::Slot::new(UI_SLOT).claim("show", move |req| {
+        if req == "quit" { std::process::exit(0); } // the engine is restarting into an update
         if req != "show" { return None; }
         sr.store(true, Ordering::Relaxed);
         // A hidden window gets no WM_PAINT, so egui never runs to handle show_req: show it here.
@@ -455,6 +486,7 @@ fn main() -> eframe::Result {
         fastframe_instance::Claim::First(g) => g,
         _ => return Ok(()),
     };
+    join_app_job();
     // SAFETY: plain call; groups our windows under the OpenGG name in the taskbar.
     unsafe { let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from("OpenGG")); }
     let opts = eframe::NativeOptions {

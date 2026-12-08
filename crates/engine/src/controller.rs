@@ -13,6 +13,10 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasapi::DeviceEnumerator;
 
+/// How long a worker that failed waits before the same setup is tried again. Each try opens the devices, and
+/// audio effects some drivers load per stream (Realtek's) keep memory in audiodg every time.
+const RETRY: Duration = Duration::from_secs(15);
+
 struct Worker { stop: Arc<AtomicBool>, handle: JoinHandle<Result<(), String>> }
 impl Worker {
     fn spawn(name: &str, f: impl FnOnce(Arc<AtomicBool>) -> Result<(), String> + Send + 'static) -> Self {
@@ -34,6 +38,9 @@ pub struct Controller {
     mic_params: Arc<Mutex<(u64, MicParams)>>,
     render: Option<(RenderKey, Worker)>,
     mic: Option<(MicKey, Worker)>,
+    /// The last worker that stopped with an error, so the same setup is not retried on every tick.
+    render_failed: Option<(RenderKey, Instant, String)>,
+    mic_failed: Option<(MicKey, Instant, String)>,
     devices: Vec<DeviceInfo>,
     apps: Vec<AppSession>,
     pub headset: Arc<Mutex<Option<Headset>>>,
@@ -61,6 +68,11 @@ pub struct Controller {
     /// Bound actions whose keys Windows refused (taken by another app).
     hotkey_failed: Vec<ogg_core::hotkey::Action>,
     pub update: Option<ogg_core::ipc::UpdateInfo>,
+    pub update_state: UpdateState,
+    /// To the update thread: `false` check now, `true` install the found release.
+    pub update_tx: Option<mpsc::Sender<bool>>,
+    /// Quit was for an update: start the new engine after shutting down.
+    pub restart: bool,
     /// Set by Windows device notifications; device lookups run only then (and every 30 s as a safety net).
     dev_dirty: Arc<AtomicBool>,
     _watch: Option<devices::Watch>,
@@ -94,9 +106,9 @@ impl Controller {
     pub fn new(st: State, hid_tx: mpsc::Sender<HeadsetCmd>) -> Self {
         let mut c = Self {
             st, shared: Arc::new(Shared::new()), mic_params: Arc::new(Mutex::new((0, MicParams::default()))),
-            render: None, mic: None, devices: Vec::new(), apps: Vec::new(),
+            render: None, mic: None, render_failed: None, mic_failed: None, devices: Vec::new(), apps: Vec::new(),
             headset: Arc::new(Mutex::new(None)), hid_rev: Arc::new(AtomicU64::new(0)), seen_hid_rev: 0, hid_tx,
-            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None,
+            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None, update_state: UpdateState::NotChecked, update_tx: None, restart: false,
             dev_dirty: Arc::new(AtomicBool::new(true)), _watch: None, dev: None, watched: Instant::now(), metered: Instant::now() - Duration::from_secs(60),
         };
         c._watch = devices::Watch::new(c.dev_dirty.clone());
@@ -163,8 +175,7 @@ impl Controller {
         if let Some(en) = &en { self.devices_sync(en); }
         // The app list is only shown in the window; without it, only look for SteelSeries Sonar (every 6 s).
         if self.ticks % if watching { 6 } else { 12 } == 1 { self.refresh(en.as_ref(), watching); }
-        let hr = self.hid_rev.load(Ordering::Relaxed);
-        if hr != self.seen_hid_rev { self.seen_hid_rev = hr; self.revision += 1; }
+        self.sync_hid();
 
         self.errors.clear();
         let dev = self.dev.as_ref().map(|d| (d.backend, d.out.clone(), d.mic.clone(), d.vad, d.mic_capture.clone()));
@@ -189,12 +200,23 @@ impl Controller {
         if self.save_due && self.ticks % 4 == 0 { self.st.save(); self.save_due = false; }
     }
 
+    /// A new headset reading becomes a new snapshot revision (checked on every snapshot request, so a
+    /// confirmed setting shows without waiting for the next tick).
+    fn sync_hid(&mut self) {
+        let hr = self.hid_rev.load(Ordering::Relaxed);
+        if hr != self.seen_hid_rev { self.seen_hid_rev = hr; self.revision += 1; }
+    }
+
     fn sync_render(&mut self, key: Option<RenderKey>) {
         if let Some((k, w)) = self.render.take() {
             if Some(&k) == key.as_ref() && !w.handle.is_finished() { self.render = Some((k, w)); return; }
-            if let Err(e) = w.finish() { self.errors.push(format!("{}: {e}", t("Audio output"))); }
+            if let Err(e) = w.finish() { self.render_failed = Some((k, Instant::now(), format!("{}: {e}", t("Audio output")))); }
         }
         self.ai_sent[0] = None; // a new worker starts without AI; sync_ai sends it
+        if let Some((k, at, e)) = &self.render_failed {
+            if Some(k) == key.as_ref() && at.elapsed() < RETRY { self.errors.push(e.clone()); return; }
+        }
+        self.render_failed = None;
         if let Some(k) = key {
             let (shared, kk) = (self.shared.clone(), k.clone());
             self.render = Some((k, Worker::spawn("ogg-render", move |stop| audio::run(shared, kk.output, kk.channels, stop))));
@@ -204,9 +226,13 @@ impl Controller {
     fn sync_mic(&mut self, key: Option<MicKey>) {
         if let Some((k, w)) = self.mic.take() {
             if Some(&k) == key.as_ref() && !w.handle.is_finished() { self.mic = Some((k, w)); return; }
-            if let Err(e) = w.finish() { self.errors.push(format!("{}: {e}", t("Microphone"))); }
+            if let Err(e) = w.finish() { self.mic_failed = Some((k, Instant::now(), format!("{}: {e}", t("Microphone")))); }
         }
         self.ai_sent[1] = None;
+        if let Some((k, at, e)) = &self.mic_failed {
+            if Some(k) == key.as_ref() && at.elapsed() < RETRY { self.errors.push(e.clone()); return; }
+        }
+        self.mic_failed = None;
         if let Some(k) = key {
             let (shared, params, mic) = (self.shared.clone(), self.mic_params.clone(), k.mic.clone());
             self.mic = Some((k, Worker::spawn("ogg-mic", move |stop| mic::run(shared, params, mic, Box::new(Rnnoise::new()), stop))));
@@ -285,7 +311,7 @@ impl Controller {
             output_device: st.output_device.clone(), mic_device: st.mic_device.clone(), denoiser: st.denoiser,
             devices: self.devices.clone(), presets: st.summaries(), apps: self.apps.clone(),
             headset: self.headset.lock().unwrap().clone().map(|h| Headset { mic_led: st.mic_led, inactive_minutes: st.inactive_minutes, ..h }), warnings: self.warnings.clone(), revision: self.revision,
-            settings: st.settings.clone(), bypass: self.bypass, hotkey_failed: self.hotkey_failed.clone(), update: self.update.clone(), driver: self.driver.clone(),
+            settings: st.settings.clone(), bypass: self.bypass, hotkey_failed: self.hotkey_failed.clone(), update: self.update.clone(), update_state: self.update_state.clone(), driver: self.driver.clone(),
         }
     }
 
@@ -296,6 +322,7 @@ impl Controller {
                 // The window just (re)appeared: give it a fresh app list instead of one from before it was closed.
                 if self.watched.elapsed() > Duration::from_secs(3) { self.watched = Instant::now(); self.refresh(DeviceEnumerator::new().ok().as_ref(), true); }
                 self.watched = Instant::now();
+                self.sync_hid();
                 return Reply::Snapshot((since != self.revision).then(|| Box::new(self.snapshot())));
             }
             Meters => { self.metered = Instant::now(); self.shared.mic_wanted.store(true, Ordering::Relaxed); return Reply::Meters(self.shared.take_meters()) }
@@ -348,6 +375,19 @@ impl Controller {
                 return Reply::Ok;
             }
             Quit => { self.quit = true; Reply::Ok }
+            CheckUpdates => {
+                if !matches!(self.update_state, UpdateState::Checking | UpdateState::Installing | UpdateState::Restarting) {
+                    if let Some(tx) = &self.update_tx { let _ = tx.send(false); }
+                    self.set_update_state(UpdateState::Checking);
+                }
+                return Reply::Ok;
+            }
+            InstallUpdate => {
+                if self.update.as_ref().and_then(|u| u.asset_url.as_ref()).is_none() { return Reply::Err(t("This release has no download for Windows").into()); }
+                if let Some(tx) = &self.update_tx { let _ = tx.send(true); }
+                self.set_update_state(UpdateState::Installing);
+                return Reply::Ok;
+            }
             SetSettings(s) => { self.st.settings = s; self.settings_rev += 1; Reply::Ok }
             // Off the controller lock would be nicer, but the UAC prompt is user-paced and nothing else is urgent.
             InstallVad => { let r = crate::vad::install(); self.ticks = 0; return match r { Ok(()) => Reply::Ok, Err(e) => Reply::Err(e) }; }
@@ -374,6 +414,13 @@ impl Controller {
 
     pub fn set_update(&mut self, u: Option<ogg_core::ipc::UpdateInfo>) {
         if u != self.update { self.update = u; self.revision += 1; }
+    }
+
+    /// The window asked for a snapshot in the last 3 s (it is open).
+    pub fn window_open(&self) -> bool { self.watched.elapsed() < Duration::from_secs(3) }
+
+    pub fn set_update_state(&mut self, s: UpdateState) {
+        if s != self.update_state { self.update_state = s; self.revision += 1; }
     }
 
     /// Selects the favorite after the current one on `ch` (wraps). Returns its name.
