@@ -27,8 +27,9 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
   low-battery notification.
 - **Hotkeys** — rebind any action (mute mic, effects, next preset per channel, mic monitor, A/B compare,
   show window, switch mode), with optional activation sounds.
-- **Small** — the engine runs in the tray (about 50 MB while processing audio with AI noise cancelling, under 10 MB idle); the window is a separate process that can be
-  closed to free its memory, or kept warm for instant opening.
+- **Small** — the engine runs in the tray as one process (about 25 MB of private memory, AI noise cancelling
+  included); the window is a separate process that can be closed to free its memory, or kept warm for instant opening.
+  See [OpenGG vs SteelSeries GG](#opengg-vs-steelseries-gg).
 - Themes (Dark, Light, Mocha and your own JSON themes), a built-in title bar (or Windows' own, in Settings),
   English and Turkish, update check from GitHub releases.
 
@@ -56,6 +57,28 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
 | Hotkeys and sounds | Rebindable global hotkeys, conflict detection, 5 built-in sounds | — |
 | Updates | Daily check of GitHub releases, release notes in the app | Download opens the browser; no auto-install |
 | Platforms | Windows 10 / 11, x64 | No macOS or Linux |
+
+## OpenGG vs SteelSeries GG
+
+Measured on one PC (Intel Core i9-13980HX, 32 threads, Windows 11), SteelSeries GG 2026 with Sonar on against
+OpenGG 0.1.0 with DeepFilterNet3 noise cancelling, both idle with no sound playing. CPU is the share of one core
+over 30 s; memory is private bytes summed over all of the app's processes.
+
+| | SteelSeries GG (Sonar on) | OpenGG |
+|---|---|---|
+| Install size | 1.3 GB | 52 MB (two exes) |
+| Processes, in the tray / window open | 5 / 13 | 1 / 2 |
+| Memory, in the tray | 341 MB | 24 MB |
+| Memory, window open | 839 MB | 117 MB |
+| Threads, in the tray | 220 | 9–12 |
+| Cold start until the window appears | 4.6 s | 0.1–0.2 s |
+| CPU of the app's processes, in the tray | 0.8 % | 4.5 % (Single EQ) – 9.6 % (5 channels) |
+| Windows audio engine (`audiodg.exe`) | 0.2 % CPU, 86 MB | 4.4 % CPU, 276 MB |
+
+Where GG is ahead: idle CPU. Sonar processes sound inside the Windows audio engine and does nothing while
+everything is silent. OpenGG keeps its capture and playback streams open and runs the noise-cancelling model on
+the microphone all the time, so it costs a few percent of one core (well under 1 % of this CPU) even in silence,
+and the Windows audio engine holds more buffers for those streams. Results on other PCs will differ.
 
 ## Install
 
