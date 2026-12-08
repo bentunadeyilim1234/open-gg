@@ -180,7 +180,9 @@ impl Controller {
         self.errors.clear();
         let dev = self.dev.as_ref().map(|d| (d.backend, d.out.clone(), d.mic.clone(), d.vad, d.mic_capture.clone()));
         if let (Some(en), Some((backend, out, micd, present, mic_capture))) = (&en, dev) {
-            if !self.sonar && self.ticks % 6 == 1 && !present && sys::enable_sonar_endpoints() > 0 { self.dev_dirty.store(true, Ordering::Relaxed); }
+            // GG turns its endpoints off when it quits. Turn them back on whenever they are missing, also when VB-Cable
+            // is there: otherwise the Sonar driver counts as installed but can never be picked.
+            if !self.sonar && self.ticks % 6 == 1 && !self.driver.sonar_present && sys::enable_sonar_endpoints() > 0 { self.dev_dirty.store(true, Ordering::Relaxed); }
             let vad = present && !self.sonar;
             let listening = self.st.settings.mic_monitor || self.metered.elapsed() < Duration::from_millis(1500)
                 || mic_capture.as_deref().is_none_or(|id| devices::recording(en, id));

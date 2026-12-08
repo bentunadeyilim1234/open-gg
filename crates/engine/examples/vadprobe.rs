@@ -15,7 +15,7 @@ fn find(dir: Direction, needle: &str) -> Device {
     panic!("no {dir:?} device containing {needle}");
 }
 
-const TONES: [f64; 7] = [60.0, 140.0, 250.0, 1000.0, 3600.0, 5000.0, 10000.0];
+const TONES: [f64; 13] = [30.0, 60.0, 140.0, 250.0, 500.0, 1000.0, 2000.0, 3600.0, 5000.0, 8000.0, 10000.0, 14000.0, 18000.0];
 
 /// Amplitude of the `f` Hz component of `x` at 48 kHz.
 fn goertzel(x: &[f64], f: f64) -> f64 {
@@ -48,7 +48,7 @@ fn main() {
             let mut buf = Vec::with_capacity(n * 8);
             for _ in 0..n {
                 let t = ph / 48000.0;
-                let x = if sweep { TONES.iter().map(|f| (2.0 * std::f64::consts::PI * f * t).sin() * 0.04).sum::<f64>() as f32 } else { (2.0 * std::f64::consts::PI * 440.0 * t).sin() as f32 * 0.5 };
+                let x = if sweep { TONES.iter().map(|f| (2.0 * std::f64::consts::PI * f * t).sin() * 0.03).sum::<f64>() as f32 } else { (2.0 * std::f64::consts::PI * 440.0 * t).sin() as f32 * 0.5 };
                 ph += 1.0;
                 let s = x.to_le_bytes(); buf.extend_from_slice(&s); buf.extend_from_slice(&s);
             }
@@ -74,7 +74,7 @@ fn main() {
     println!("captured {} frames, rms(2nd half) = {rms:.4} (tone in = 0.354)", s.len() / 2);
     if sweep {
         let left: Vec<f64> = tail.chunks_exact(2).map(|c| c[0] as f64).collect();
-        for f in TONES { println!("{f:>7} Hz {:+6.2} dB (re input)", 20.0 * (goertzel(&left, f) / 0.04).log10()); }
+        for f in TONES { println!("{f:>7} Hz {:+6.2} dB (re input)", 20.0 * (goertzel(&left, f) / 0.03).log10()); }
     }
     play.join().unwrap();
 }
