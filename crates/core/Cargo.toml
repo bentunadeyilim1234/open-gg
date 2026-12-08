@@ -1,0 +1,15 @@
+[package]
+name = "ogg-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.43", features = ["bundled"] }
+ogg-hid-types = { package = "ogg-hid", path = "../hid" }
+fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+
+[build-dependencies]
+fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", features = ["build"] }

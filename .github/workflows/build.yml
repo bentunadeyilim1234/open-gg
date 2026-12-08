@@ -1,0 +1,51 @@
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: write # attach the zip to a release
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --profile fast
+
+      - name: Build
+        run: cargo build --workspace --release
+
+      - name: Third-party notices
+        run: python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ver = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.sha }}".Substring(0, 7) }
+          $dir = "OpenGG-$ver-windows-x64"
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item target/release/open-gg.exe, target/release/open-gg-engine.exe, LICENSE, THIRD-PARTY-NOTICES.txt, README.md $dir
+          Compress-Archive -Path $dir -DestinationPath "$dir.zip"
+          "ZIP=$dir.zip" | Out-File -Append $env:GITHUB_ENV
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenGG-windows-x64
+          path: ${{ env.ZIP }}
+
+      - name: Attach to release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.ZIP }}" --clobber

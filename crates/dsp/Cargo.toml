@@ -1,0 +1,11 @@
+[package]
+name = "ogg-dsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ogg-core = { path = "../core" }
+nnnoiseless = { version = "0.5", default-features = false }
+deep-filter-rt = "0.2"
+ndarray = "0.17"

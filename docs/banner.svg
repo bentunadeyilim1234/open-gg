@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" width="1280" height="320" role="img" aria-label="OpenGG — open source Sonar replacement">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#121418"/>
+      <stop offset="1" stop-color="#1d2028"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.33" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="0.6" stop-color="#fff" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="gg" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#EE4327"/><stop offset="0.5" stop-color="#FF8A1E"/><stop offset="1" stop-color="#FFC63D"/>
+    </linearGradient>
+    <mask id="m"><rect width="1280" height="320" fill="url(#fade)"/></mask>
+  </defs>
+  <rect width="1280" height="320" rx="24" fill="url(#bg)"/>
+  <!-- Channel EQ curves: Game, Chat, Media, Aux, Mic -->
+  <g transform="translate(0 200) scale(1 0.4)" mask="url(#m)" fill="none" stroke-width="3" stroke-linecap="round" opacity="0.85" vector-effect="non-scaling-stroke">
+    <path vector-effect="non-scaling-stroke" d="M420 200 C 560 120, 640 250, 760 170 S 980 110, 1260 190" stroke="#ff8c1e"/>
+    <path vector-effect="non-scaling-stroke" d="M420 215 C 540 230, 660 150, 800 200 S 1020 250, 1260 160" stroke="#4fb3ff"/>
+    <path vector-effect="non-scaling-stroke" d="M420 185 C 600 160, 700 230, 860 150 S 1080 210, 1260 220" stroke="#b07cff"/>
+    <path vector-effect="non-scaling-stroke" d="M420 230 C 580 190, 720 260, 900 230 S 1100 150, 1260 240" stroke="#4fd18b"/>
+    <path vector-effect="non-scaling-stroke" d="M420 175 C 620 210, 740 130, 940 185 S 1140 240, 1260 130" stroke="#ff5f8a"/>
+  </g>
+  <!-- Logo: same artwork as assets/logo.svg (256 units, scaled to 208 px, centred at 150,160) -->
+  <g transform="translate(46 56) scale(0.8125)">
+    <linearGradient id="logo" gradientUnits="userSpaceOnUse" x1="28" y1="228" x2="228" y2="28">
+      <stop offset="0" stop-color="#EE4327"/><stop offset="0.5" stop-color="#FF8A1E"/><stop offset="1" stop-color="#FFC63D"/>
+    </linearGradient>
+    <g fill="url(#logo)">
+      <path d="M211.53 62.74 A106 106 0 1 1 124.30 22.06 A19.0 19.0 0 0 1 125.63 60.04 A68 68 0 1 0 181.58 86.14 A19.0 19.0 0 0 1 211.53 62.74 Z"/>
+      <circle cx="128" cy="128" r="28"/>
+    </g>
+  </g>
+  <text x="270" y="178" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="88" font-weight="700" fill="#f2f3f5">Open<tspan fill="url(#gg)">GG</tspan></text>
+  <text x="274" y="226" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="26" fill="#9aa0ab">Open source, lightweight SteelSeries Sonar replacement for Windows</text>
+</svg>

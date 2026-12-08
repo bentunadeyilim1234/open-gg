@@ -1,0 +1,348 @@
+//! Owns state and the audio/mic workers; answers UI requests.
+use crate::audio::{self, MixParams, Shared};
+use crate::state::State;
+use crate::{devices, mic, sys};
+use ogg_core::i18n::t;
+use ogg_core::ipc::*;
+use ogg_core::{Channel, Preset};
+use ogg_dsp::chain::ChainParams;
+use ogg_dsp::mic::{DeepFilter, Denoiser, MicParams, Rnnoise};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
+use wasapi::DeviceEnumerator;
+
+struct Worker { stop: Arc<AtomicBool>, handle: JoinHandle<Result<(), String>> }
+impl Worker {
+    fn spawn(name: &str, f: impl FnOnce(Arc<AtomicBool>) -> Result<(), String> + Send + 'static) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        Self { stop, handle: std::thread::Builder::new().name(name.into()).spawn(move || f(s)).unwrap() }
+    }
+    fn finish(self) -> Result<(), String> { self.stop.store(true, Ordering::Relaxed); self.handle.join().unwrap_or(Err("worker panicked".into())) }
+}
+
+#[derive(Clone, PartialEq)]
+struct RenderKey { output: String, channels: Vec<Channel>, backend: Backend }
+#[derive(Clone, PartialEq)]
+struct MicKey { mic: String, backend: Backend }
+
+pub struct Controller {
+    pub st: State,
+    pub shared: Arc<Shared>,
+    mic_params: Arc<Mutex<(u64, MicParams)>>,
+    render: Option<(RenderKey, Worker)>,
+    mic: Option<(MicKey, Worker)>,
+    devices: Vec<DeviceInfo>,
+    apps: Vec<AppSession>,
+    pub headset: Arc<Mutex<Option<Headset>>>,
+    pub hid_rev: Arc<AtomicU64>,
+    seen_hid_rev: u64,
+    hid_tx: mpsc::Sender<HeadsetCmd>,
+    warnings: Vec<String>,
+    driver: DriverStatus,
+    /// SteelSeriesSonar.exe is running: stay idle so audio is not processed twice.
+    sonar: bool,
+    errors: Vec<String>,
+    pub quit: bool,
+    apo_checked: bool,
+    revision: u64,
+    params_rev: u64,
+    save_due: bool,
+    ticks: u64,
+    defaults_set: Option<(Mode, Backend)>,
+    /// A/B: effects off for comparison; not saved.
+    pub bypass: bool,
+    /// Settings changes the main thread applies (autostart, hotkeys, tray).
+    pub settings_rev: u64,
+    /// AI denoiser kind last handed to each worker (None = nothing sent since it started).
+    ai_sent: [Option<Option<DenoiserKind>>; 2],
+    /// Bound actions whose keys Windows refused (taken by another app).
+    hotkey_failed: Vec<ogg_core::hotkey::Action>,
+    pub update: Option<ogg_core::ipc::UpdateInfo>,
+}
+
+/// The model behind Sonar's "ClearCast AI" switch.
+/// Built on the worker thread, never the audio loop; `None` when the preset has AI noise cancelling off,
+/// so the DeepFilterNet model is only in memory while it is used.
+fn ai_denoiser(kind: Option<DenoiserKind>) -> Option<Box<dyn Denoiser>> {
+    Some(match kind? {
+        DenoiserKind::Rnnoise => Box::new(Rnnoise::new()),
+        DenoiserKind::DeepFilter => Box::new(DeepFilter::new()),
+    })
+}
+
+impl Controller {
+    pub fn new(st: State, hid_tx: mpsc::Sender<HeadsetCmd>) -> Self {
+        let mut c = Self {
+            st, shared: Arc::new(Shared::new()), mic_params: Arc::new(Mutex::new((0, MicParams::default()))),
+            render: None, mic: None, devices: Vec::new(), apps: Vec::new(),
+            headset: Arc::new(Mutex::new(None)), hid_rev: Arc::new(AtomicU64::new(0)), seen_hid_rev: 0, hid_tx,
+            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None,
+        };
+        c.push_params();
+        c
+    }
+
+    fn changed(&mut self) { self.revision += 1; self.save_due = true; }
+
+    /// Recomputes DSP settings from state and hands them to the audio threads.
+    fn push_params(&mut self) {
+        let st = &self.st;
+        let on = st.enabled && !self.bypass;
+        self.shared.monitor_on.store(st.settings.mic_monitor, Ordering::Relaxed);
+        let mut p = MixParams::default();
+        for ch in Channel::RENDER {
+            let i = audio::index(ch);
+            if on { if let Some(pr) = st.selected(ch) {
+                p.chains[i] = ChainParams::from_preset(&pr.data);
+                // Sonar's Chat presets are voice presets (noise reduction for incoming voices).
+                if ch == Channel::Chat { p.chat_voice = Some(MicParams::from_preset(&pr.data)).filter(|m| m.is_voice()); }
+            } }
+            let cs = &st.channels[&ch];
+            let mix = match ch { Channel::Game => (1.0 - st.chatmix).min(1.0), Channel::Chat => (1.0 + st.chatmix).min(1.0), _ => 1.0 };
+            p.gains[i] = if cs.muted { 0.0 } else { cs.volume * cs.volume * mix }; // squared: closer to perceived loudness
+        }
+        p.master = if st.master.muted { 0.0 } else { st.master.volume * st.master.volume };
+        let mut m = if on { st.selected(Channel::Mic).map(|p| MicParams::from_preset(&p.data)).unwrap_or_default() } else { MicParams::default() };
+        let mc = &st.channels[&Channel::Mic];
+        m.eq.gain_db += if mc.muted { -120.0 } else { 40.0 * mc.volume.max(1e-3).log10() };
+        self.params_rev += 1;
+        *self.shared.params.lock().unwrap() = (self.params_rev, p);
+        *self.mic_params.lock().unwrap() = (self.params_rev, m);
+    }
+
+    /// The AI denoiser `ch` needs: its preset has ClearCast AI on (Chat only while its device is in use).
+    fn ai_for(&self, ch: Channel) -> Option<DenoiserKind> {
+        if ch == Channel::Chat && !self.st.active_render().contains(&Channel::Chat) { return None; }
+        let p = self.st.selected(ch).filter(|_| self.st.enabled)?;
+        MicParams::from_preset(&p.data).ai_nc.map(|_| self.st.denoiser)
+    }
+
+    /// Builds a changed AI denoiser on a helper thread and drops it into the worker's slot (no restart, no gap).
+    fn sync_ai(&mut self) {
+        for (i, ch) in [Channel::Chat, Channel::Mic].into_iter().enumerate() {
+            let running = if i == 0 { self.render.is_some() } else { self.mic.is_some() };
+            let want = self.ai_for(ch);
+            if !running || self.ai_sent[i] == Some(want) { continue; }
+            self.ai_sent[i] = Some(want);
+            let shared = self.shared.clone();
+            // shortcut: two quick changes can finish out of order (a slow DeepFilter load landing last); the next real change fixes it.
+            std::thread::spawn(move || {
+                let d = ai_denoiser(want);
+                *(if i == 0 { &shared.chat_ai } else { &shared.mic_ai }).lock().unwrap() = Some(d);
+            });
+        }
+    }
+
+    /// Called twice a second from the main loop: restarts failed workers, refreshes devices and apps.
+    pub fn tick(&mut self) {
+        self.ticks += 1;
+        let en = DeviceEnumerator::new().ok();
+        if self.ticks % 6 == 1 { self.refresh(en.as_ref()); }
+        let hr = self.hid_rev.load(Ordering::Relaxed);
+        if hr != self.seen_hid_rev { self.seen_hid_rev = hr; self.revision += 1; }
+
+        self.errors.clear();
+        if let Some(en) = &en {
+            if !self.sonar && self.ticks % 6 == 1 && !devices::vad_present(en) && sys::enable_sonar_endpoints() > 0 { self.ticks = 0; } // re-scan next tick
+            devices::set_pref(self.st.settings.backend);
+            let backend = devices::backend(en).0;
+            let out = devices::pick(en, false, self.st.output_device.as_deref());
+            let micd = devices::pick(en, true, self.st.mic_device.as_deref());
+            let vad = devices::vad_present(en) && !self.sonar;
+            if vad && !self.apo_checked {
+                self.apo_checked = true;
+                if devices::detach_sonar_apo(en, &mut self.st.apo_backup) > 0 { self.st.save(); }
+            }
+            if self.sonar && !self.st.apo_backup.is_empty() { self.restore_apo(); } // GG is back: give it its effects
+            let rkey = out.filter(|_| vad).map(|output| RenderKey { output, channels: self.st.active_render().to_vec(), backend });
+            let mkey = micd.filter(|_| vad).map(|mic| MicKey { mic, backend });
+            self.sync_render(rkey);
+            self.sync_mic(mkey);
+            self.sync_ai();
+            if vad && self.defaults_set != Some((self.st.mode, backend)) { self.set_windows_defaults(en, backend); }
+        }
+        if self.save_due && self.ticks % 4 == 0 { self.st.save(); self.save_due = false; }
+    }
+
+    fn sync_render(&mut self, key: Option<RenderKey>) {
+        if let Some((k, w)) = self.render.take() {
+            if Some(&k) == key.as_ref() && !w.handle.is_finished() { self.render = Some((k, w)); return; }
+            if let Err(e) = w.finish() { self.errors.push(format!("{}: {e}", t("Audio output"))); }
+        }
+        self.ai_sent[0] = None; // a new worker starts without AI; sync_ai sends it
+        if let Some(k) = key {
+            let (shared, kk) = (self.shared.clone(), k.clone());
+            self.render = Some((k, Worker::spawn("ogg-render", move |stop| audio::run(shared, kk.output, kk.channels, stop))));
+        }
+    }
+
+    fn sync_mic(&mut self, key: Option<MicKey>) {
+        if let Some((k, w)) = self.mic.take() {
+            if Some(&k) == key.as_ref() && !w.handle.is_finished() { self.mic = Some((k, w)); return; }
+            if let Err(e) = w.finish() { self.errors.push(format!("{}: {e}", t("Microphone"))); }
+        }
+        self.ai_sent[1] = None;
+        if let Some(k) = key {
+            let (shared, params, mic) = (self.shared.clone(), self.mic_params.clone(), k.mic.clone());
+            self.mic = Some((k, Worker::spawn("ogg-mic", move |stop| mic::run(shared, params, mic, Box::new(Rnnoise::new()), stop))));
+        }
+    }
+
+    /// Points Windows (and so every app that follows the default) at the virtual devices.
+    fn set_windows_defaults(&mut self, en: &DeviceEnumerator, backend: Backend) {
+        let id = |ch: Channel| devices::vad_render(en, ch).and_then(|d| d.get_id().ok());
+        let mut ok = true;
+        if let Some(g) = id(Channel::Game) { ok &= sys::set_default_device(&g, &sys::MEDIA_ROLES).is_ok(); }
+        let comms = if self.st.mode == Mode::Multi { id(Channel::Chat) } else { id(Channel::Game) };
+        if let Some(c) = comms { ok &= sys::set_default_device(&c, &sys::COMMS_ROLE).is_ok(); }
+        if let Some(m) = devices::vad_capture_mic(en) { ok &= sys::set_default_device(&m, &sys::ALL_ROLES).is_ok(); }
+        if ok { self.defaults_set = Some((self.st.mode, backend)); }
+    }
+
+    fn restore_apo(&mut self) {
+        devices::restore_sonar_apo(&mut self.st.apo_backup);
+        self.apo_checked = false;
+        self.st.save();
+    }
+
+    /// On quit: hand Windows back the real headset so audio keeps working without us.
+    pub fn shutdown(&mut self) {
+        self.sync_render(None);
+        self.sync_mic(None);
+        if !self.st.apo_backup.is_empty() { self.restore_apo(); }
+        // Only undo what we changed; with Sonar in charge the defaults are its business.
+        if let (Some(_), Ok(en)) = (self.defaults_set, DeviceEnumerator::new()) {
+            let o = devices::pick(&en, false, self.st.output_device.as_deref()).map(|o| sys::set_default_device(&o, &sys::ALL_ROLES));
+            let m = devices::pick(&en, true, self.st.mic_device.as_deref()).map(|m| sys::set_default_device(&m, &sys::ALL_ROLES));
+            let _ = (o, m); // best effort: nothing else to do if Windows refuses
+        }
+        self.st.save();
+    }
+
+    fn refresh(&mut self, en: Option<&DeviceEnumerator>) {
+        let Some(en) = en else { return };
+        let devices = devices::list(en);
+        let apps = devices::sessions(en, &sys::processes());
+        let (backend, sonar_present, vb_present) = devices::backend(en);
+        let driver = DriverStatus { backend, sonar_present, vb_present, gg_driver: crate::vad::gg_dir().is_some(), local_copy: crate::vad::has_local_copy() };
+        if driver != self.driver { self.driver = driver; self.revision += 1; }
+        self.sonar = sys::processes().values().any(|n| n.eq_ignore_ascii_case("SteelSeriesSonar.exe"));
+        let mut w = Vec::new();
+        if !devices::vad_present(en) { w.push(t("SteelSeries Sonar virtual audio driver not found.").into_owned()); }
+        if self.sonar { w.push(t("SteelSeries Sonar is running, OpenGG is waiting. Turn Sonar off in GG (or quit GG).").into_owned()); }
+        w.extend(self.errors.iter().cloned());
+        if devices != self.devices || apps != self.apps || w != self.warnings {
+            (self.devices, self.apps, self.warnings) = (devices, apps, w);
+            self.revision += 1;
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let st = &self.st;
+        Snapshot {
+            mode: st.mode, enabled: st.enabled, master: st.master.clone(), channels: st.channels.clone(), chatmix: st.chatmix,
+            output_device: st.output_device.clone(), mic_device: st.mic_device.clone(), denoiser: st.denoiser,
+            devices: self.devices.clone(), presets: st.summaries(), apps: self.apps.clone(),
+            headset: self.headset.lock().unwrap().clone().map(|h| Headset { mic_led: st.mic_led, inactive_minutes: st.inactive_minutes, ..h }), warnings: self.warnings.clone(), revision: self.revision,
+            settings: st.settings.clone(), bypass: self.bypass, hotkey_failed: self.hotkey_failed.clone(), update: self.update.clone(), driver: self.driver.clone(),
+        }
+    }
+
+    pub fn handle(&mut self, r: Request) -> Reply {
+        use Request::*;
+        let reply = match r {
+            Snapshot { since } => return Reply::Snapshot((since != self.revision).then(|| Box::new(self.snapshot()))),
+            Meters => return Reply::Meters(self.shared.take_meters()),
+            GetPreset(id) => return Reply::Preset(self.st.preset(&id).cloned()),
+            SetPresetData { id, data } => match self.st.preset_mut(&id) { Some(p) => { p.data = data; Reply::Ok } None => Reply::Err(t("No such preset").into()) },
+            SelectPreset { channel, id } => {
+                if self.st.preset(&id).is_none() { return Reply::Err(t("No such preset").into()); }
+                self.st.channels.get_mut(&channel).unwrap().preset_id = Some(id); Reply::Ok
+            }
+            SavePresetAs { channel, name, data } => {
+                let p = Preset { id: ogg_core::new_id(), name, channel, favorite: false, data };
+                self.st.channels.get_mut(&channel).unwrap().preset_id = Some(p.id.clone());
+                self.st.presets.push(p); Reply::Ok
+            }
+            RenamePreset { id, name } => { if let Some(p) = self.st.preset_mut(&id) { p.name = name; } Reply::Ok }
+            DeletePreset(id) => { self.st.delete_preset(&id); Reply::Ok }
+            SetFavorite { id, favorite } => {
+                let n = self.st.presets.iter().filter(|p| p.favorite).count();
+                match self.st.preset_mut(&id) {
+                    Some(p) if favorite && !p.favorite && n >= 9 * 5 => Reply::Err(t("Favorites are full").into()),
+                    Some(p) => { p.favorite = favorite; Reply::Ok }
+                    None => Reply::Err(t("No such preset").into()),
+                }
+            }
+            ImportSonar => match self.st.import_sonar() { Ok(_) => Reply::Ok, Err(e) => Reply::Err(e) },
+            SonarPreset(id) => return match crate::state::read_sonar() {
+                Ok(imp) => Reply::Preset(imp.presets.into_iter().find(|p| p.id == id)),
+                Err(e) => Reply::Err(e),
+            },
+            ImportFile { path, channel } => match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| Preset::from_json(&s, channel).map_err(|e| e.to_string())) {
+                Ok(p) => { self.st.channels.get_mut(&p.channel).unwrap().preset_id = Some(p.id.clone()); self.st.presets.push(p); Reply::Ok }
+                Err(e) => Reply::Err(e),
+            },
+            ExportFile { id, path } => match self.st.preset(&id) {
+                Some(p) => match std::fs::write(&path, p.to_sonar_json()) { Ok(()) => return Reply::Ok, Err(e) => return Reply::Err(e.to_string()) },
+                None => Reply::Err(t("No such preset").into()),
+            },
+            SetVolume { channel, volume } => { self.cs(channel).volume = volume.clamp(0.0, 1.0); Reply::Ok }
+            SetMute { channel, muted } => { self.cs(channel).muted = muted; Reply::Ok }
+            SetChatmix(v) => { self.st.chatmix = v.clamp(-1.0, 1.0); Reply::Ok }
+            SetMode(m) => { self.st.mode = m; Reply::Ok }
+            SetEnabled(e) => { self.st.enabled = e; Reply::Ok }
+            SetOutput(id) => { self.st.output_device = Some(id); Reply::Ok }
+            SetMic(id) => { self.st.mic_device = Some(id); Reply::Ok }
+            SetDenoiser(k) => { self.st.denoiser = k; Reply::Ok }
+            Headset(cmd) => {
+                match cmd { HeadsetCmd::MicLed(v) => self.st.mic_led = Some(v), HeadsetCmd::InactiveMinutes(m) => self.st.inactive_minutes = Some(m), _ => {} }
+                let _ = self.hid_tx.send(cmd);
+                self.changed();
+                return Reply::Ok;
+            }
+            Quit => { self.quit = true; Reply::Ok }
+            SetSettings(s) => { self.st.settings = s; self.settings_rev += 1; Reply::Ok }
+            // Off the controller lock would be nicer, but the UAC prompt is user-paced and nothing else is urgent.
+            InstallVad => { let r = crate::vad::install(); self.ticks = 0; return match r { Ok(()) => Reply::Ok, Err(e) => Reply::Err(e) }; }
+            KeepVadCopy => { self.ticks = 0; return match crate::vad::keep_local_copy() { Ok(()) => Reply::Ok, Err(e) => Reply::Err(e) }; }
+            PreviewSound { sound, on, volume } => { crate::sounds::play(sound, on, volume); return Reply::Ok; }
+            Bypass(b) => { self.bypass = b; self.revision += 1; self.push_params(); return Reply::Ok; }
+            RouteApp { pid, channel } => {
+                let en = match DeviceEnumerator::new() { Ok(e) => e, Err(e) => return Reply::Err(e.to_string()) };
+                let id = channel.and_then(|c| devices::vad_render(&en, c)).and_then(|d| d.get_id().ok());
+                if channel.is_some() && id.is_none() { return Reply::Err(t("No virtual device for this channel").into()); }
+                return match sys::route_process(pid, id.as_deref(), false) {
+                    Ok(()) => { self.refresh(Some(&en)); Reply::Ok }
+                    Err(e) => Reply::Err(e.to_string()),
+                };
+            }
+        };
+        if matches!(reply, Reply::Ok) { self.changed(); self.push_params(); }
+        reply
+    }
+
+    pub fn set_hotkey_failed(&mut self, f: Vec<ogg_core::hotkey::Action>) {
+        if f != self.hotkey_failed { self.hotkey_failed = f; self.revision += 1; }
+    }
+
+    pub fn set_update(&mut self, u: Option<ogg_core::ipc::UpdateInfo>) {
+        if u != self.update { self.update = u; self.revision += 1; }
+    }
+
+    /// Selects the favorite after the current one on `ch` (wraps). Returns its name.
+    pub fn next_favorite(&mut self, ch: Channel) -> Option<String> {
+        let favs: Vec<_> = self.st.presets.iter().filter(|p| p.channel == ch && p.favorite).map(|p| (p.id.clone(), p.name.clone())).collect();
+        let cur = self.st.channels[&ch].preset_id.clone();
+        let i = favs.iter().position(|(id, _)| Some(id) == cur.as_ref()).map_or(0, |i| (i + 1) % favs.len().max(1));
+        let (id, name) = favs.get(i)?.clone();
+        self.handle(Request::SelectPreset { channel: ch, id });
+        Some(name)
+    }
+
+    fn cs(&mut self, ch: Option<Channel>) -> &mut ChannelState {
+        match ch { Some(c) => self.st.channels.get_mut(&c).unwrap(), None => &mut self.st.master }
+    }
+}

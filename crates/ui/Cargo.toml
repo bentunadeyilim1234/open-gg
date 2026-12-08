@@ -1,0 +1,26 @@
+[package]
+name = "ogg-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "open-gg"
+path = "src/main.rs"
+
+[dependencies]
+ogg-core = { path = "../core" }
+ogg-dsp = { path = "../dsp" }
+serde_json.workspace = true
+eframe = { version = "0.38", default-features = false, features = ["glow", "accesskit", "clipboard"] }
+egui = "0.38"
+fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", default-features = false }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+rfd = { version = "0.18", default-features = false }
+fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi",
+] }
+
+[build-dependencies]
+winresource = "0.1"

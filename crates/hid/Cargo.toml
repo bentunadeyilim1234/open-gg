@@ -1,0 +1,9 @@
+[package]
+name = "ogg-hid"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
+serde.workspace = true

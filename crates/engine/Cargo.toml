@@ -1,0 +1,31 @@
+[package]
+name = "ogg-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "open-gg-engine"
+path = "src/main.rs"
+
+[dependencies]
+ogg-core = { path = "../core" }
+ogg-dsp = { path = "../dsp" }
+ogg-hid = { path = "../hid" }
+serde.workspace = true
+serde_json.workspace = true
+wasapi = "0.28"
+windows = { version = "0.62", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO",
+  "Win32_System_Threading", "Win32_System_Com", "Win32_System_Diagnostics_ToolHelp",
+  "Win32_Media_Audio", "Win32_UI_Shell_PropertiesSystem", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_Devices_DeviceAndDriverInstallation", "Win32_UI_Shell", "Win32_System_Registry",
+] }
+windows-core = "0.62"
+fastframe-tray = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-autostart = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-notifications = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+
+[build-dependencies]
+winresource = "0.1"

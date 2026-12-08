@@ -1,0 +1,914 @@
+msgid ""
+msgstr ""
+"Language: tr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Quit"
+msgstr "Çıkış"
+
+msgid "Open OpenGG"
+msgstr "OpenGG'yi aç"
+
+msgid "Turn effects off"
+msgstr "Efektleri kapat"
+
+msgid "Turn effects on"
+msgstr "Efektleri aç"
+
+msgid "Mute microphone"
+msgstr "Mikrofonu sustur"
+
+msgid "Unmute microphone"
+msgstr "Mikrofonu aç"
+
+msgid "Headset: %{battery}%"
+msgstr "Kulaklık: %%{battery}"
+
+msgid "charging"
+msgstr "şarj oluyor"
+
+msgid "Headset not connected"
+msgstr "Kulaklık bağlı değil"
+
+msgid "Headset battery low"
+msgstr "Kulaklık pili azaldı"
+
+msgid "%{battery}% left. Plug in the headset to charge it."
+msgstr "%%{battery} kaldı. Şarj etmek için kulaklığı takın."
+
+msgid "Game"
+msgstr "Oyun"
+
+msgid "Chat"
+msgstr "Sohbet"
+
+msgid "Media"
+msgstr "Medya"
+
+msgid "Aux"
+msgstr "Aux"
+
+msgid "Microphone"
+msgstr "Mikrofon"
+
+msgid "Master"
+msgstr "Ana ses"
+
+msgid "SteelSeries Sonar virtual audio driver not found."
+msgstr "SteelSeries Sonar sanal ses sürücüsü bulunamadı."
+
+msgid "SteelSeries Sonar is running, OpenGG is waiting. Turn Sonar off in GG (or quit GG)."
+msgstr "SteelSeries Sonar çalışıyor, OpenGG beklemede. GG'de Sonar'ı kapatın (veya GG'den çıkın)."
+
+msgid "Audio output"
+msgstr "Ses çıkışı"
+
+msgid "No such preset"
+msgstr "Böyle bir preset yok"
+
+msgid "Favorites are full"
+msgstr "Favoriler dolu"
+
+msgid "No virtual device for this channel"
+msgstr "Bu kanal için sanal cihaz yok"
+
+msgid "A notification at 15%."
+msgstr "%15'te bildirim."
+
+msgid "AI model"
+msgstr "Yapay zekâ modeli"
+
+msgid "AI noise cancelling: keyboard, fans, people in the room."
+msgstr "Yapay zekâ gürültü engelleme: klavye, fan, odadaki insanlar."
+
+msgid "About"
+msgstr "Hakkında"
+
+msgid "Add a .json file there; see example.json"
+msgstr "Oraya bir .json dosyası ekleyin; example.json'a bakın"
+
+msgid "All your Sonar presets are imported. Star favorites to switch from the tray or with Ctrl+Alt+P."
+msgstr "Tüm Sonar presetleriniz içe aktarıldı. Tepsiden veya Ctrl+Alt+P ile geçmek için favorilere yıldız ekleyin."
+
+msgid "An open source, lightweight replacement for SteelSeries Sonar: virtual channels, equalizer, ChatMix, mic noise cancelling and your Arctis battery and settings."
+msgstr "SteelSeries Sonar'ın açık kaynak, hafif alternatifi: sanal kanallar, ekolayzer, ChatMix, mikrofon gürültü engelleme ve Arctis pil/ayarları."
+
+msgid "Audio devices"
+msgstr "Ses cihazları"
+
+msgid "Automatic noise gate"
+msgstr "Otomatik gürültü kapısı"
+
+msgid "BASS"
+msgstr "BAS"
+
+msgid "Back"
+msgstr "Geri"
+
+msgid "Balanced"
+msgstr "Dengeli"
+
+msgid "Bass boost"
+msgstr "Bas"
+
+msgid "Battery low"
+msgstr "Pil zayıf"
+
+msgid "Battery, sidetone, mic level, light and auto-off. Low battery alert at 15%."
+msgstr "Pil, yan ton, mikrofon seviyesi, ışık ve otomatik kapanma. %15'te düşük pil uyarısı."
+
+msgid "Best quality · +11 MB · ~2% CPU · +30 ms"
+msgstr "En iyi kalite · +11 MB · ~%2 CPU · +30 ms"
+
+msgid "Best: +11 MB, ~2% CPU, 30 ms. Removes keyboards, fans, voices in the room."
+msgstr "En iyi: +11 MB, ~%2 CPU, 30 ms. Klavye, fan ve odadaki sesleri siler."
+
+msgid "Broadcast-style tone: de-esser, compressor, presence. No extra memory."
+msgstr "Yayıncı tonu: de-esser, kompresör, presence. Ek bellek yok."
+
+msgid "Cancel"
+msgstr "Vazgeç"
+
+msgid "Change it on the Headset page"
+msgstr "Kulaklık sayfasından değiştirin"
+
+msgid "Charging"
+msgstr "Şarj oluyor"
+
+msgid "Choose a preset"
+msgstr "Preset seçin"
+
+msgid "Cleans up what your teammates send you."
+msgstr "Takım arkadaşlarınızdan gelen sesi temizler."
+
+msgid "ClearCast AI, noise gate with a live meter, studio voice and mic monitor."
+msgstr "ClearCast AI, canlı ölçerli gürültü kapısı, stüdyo ses ve mikrofonu dinleme."
+
+msgid "Clicks, taps and bumps."
+msgstr "Tıklama, vuruş ve çarpmalar."
+
+msgid "Closing hides it, so the tray opens it instantly. Off: closing frees its memory."
+msgstr "Kapatınca gizlenir, tepsiden anında açılır. Kapalıysa: kapatınca belleği boşalır."
+
+msgid "Come back here and press \"Keep a local copy\"."
+msgstr "Buraya dönüp \"Yerel kopya sakla\"ya basın."
+
+msgid "Connected"
+msgstr "Bağlı"
+
+msgid "Ctrl+Alt+E"
+msgstr "Ctrl+Alt+E"
+
+msgid "Ctrl+Alt+M mute mic · Ctrl+Alt+E effects · Ctrl+Alt+P next preset."
+msgstr "Ctrl+Alt+M mikrofonu sustur · Ctrl+Alt+E efektler · Ctrl+Alt+P sonraki preset."
+
+msgid "DeepFilterNet3 plus broadcast tone: de-esser, compressor, presence."
+msgstr "DeepFilterNet3 ve yayıncı tonu: de-esser, kompresör, presence."
+
+msgid "Default"
+msgstr "Varsayılan"
+
+msgid "Delete"
+msgstr "Sil"
+
+msgid "Double-click: center"
+msgstr "Çift tık: ortala"
+
+msgid "Download VB-CABLE from vb-audio.com and run its installer as administrator."
+msgstr "VB-CABLE'ı vb-audio.com'dan indirip kurulumu yönetici olarak çalıştırın."
+
+msgid "Drag a dot: frequency and gain · wheel: Q · right-click: band on/off"
+msgstr "Noktayı sürükle: frekans ve kazanç · tekerlek: Q · sağ tık: bandı aç/kapat"
+
+msgid "Drag apps between columns to route them. Master = apps on the Windows default device."
+msgstr "Uygulamaları sütunlar arasında sürükleyerek yönlendirin. Ana ses = Windows varsayılan cihazındaki uygulamalar."
+
+msgid "Drag dots on the curve, or type exact values in the band table. Hold A/B to compare."
+msgstr "Eğrideki noktaları sürükleyin ya da bant tablosuna değer yazın. Karşılaştırmak için A/B'ye basılı tutun."
+
+msgid "Drag to another channel"
+msgstr "Başka bir kanala sürükleyin"
+
+msgid "Driver copy saved"
+msgstr "Sürücü kopyası kaydedildi"
+
+msgid "Driver installed"
+msgstr "Sürücü kuruldu"
+
+msgid "Driver setup…"
+msgstr "Sürücü kurulumu…"
+
+msgid "Drop apps here"
+msgstr "Uygulamaları buraya bırakın"
+
+msgid "Echo cancellation (AEC) — coming later"
+msgstr "Yankı engelleme (AEC) — yakında"
+
+msgid "Edit preset"
+msgstr "Preseti düzenle"
+
+msgid "Effects off"
+msgstr "Efektler kapalı"
+
+msgid "Effects on"
+msgstr "Efektler açık"
+
+msgid "Effects on or off"
+msgstr "Efektleri aç/kapat"
+
+msgid "Equalizer"
+msgstr "Ekolayzer"
+
+msgid "Evens out loud and quiet speech."
+msgstr "Yüksek ve alçak konuşmayı dengeler."
+
+msgid "Export to file…"
+msgstr "Dosyaya aktar…"
+
+msgid "Exported"
+msgstr "Dışa aktarıldı"
+
+msgid "Favorite (tray menu, Ctrl+Alt+P)"
+msgstr "Favori (tepsi menüsü, Ctrl+Alt+P)"
+
+msgid "Finish"
+msgstr "Bitir"
+
+msgid "Flatten"
+msgstr "Düzle"
+
+msgid "Free and small. Gives one EQ for all sound; a second cable (A+B, donationware) enables the microphone."
+msgstr "Ücretsiz ve küçük. Tüm ses için tek EQ; ikinci kablo (A+B, bağış yazılımı) mikrofonu da açar."
+
+msgid "Frequency"
+msgstr "Frekans"
+
+msgid "Full Game / Chat / Media / Aux / Microphone support."
+msgstr "Tam Oyun / Sohbet / Medya / Aux / Mikrofon desteği."
+
+msgid "GG installed"
+msgstr "GG kurulu"
+
+msgid "Gain"
+msgstr "Kazanç"
+
+msgid "Game / Chat / Media / Aux"
+msgstr "Oyun / Sohbet / Medya / Aux"
+
+msgid "Global hotkeys"
+msgstr "Genel kısayollar"
+
+msgid "HIGH MIDS"
+msgstr "YÜKSEK MID"
+
+msgid "HIGHS"
+msgstr "TİZLER"
+
+msgid "Headset"
+msgstr "Kulaklık"
+
+msgid "Headset output level"
+msgstr "Kulaklık çıkış seviyesi"
+
+msgid "Headset settings"
+msgstr "Kulaklık ayarları"
+
+msgid "Hear yourself (mic monitor)"
+msgstr "Kendini duy (mikrofonu dinle)"
+
+msgid "Hear yourself while you choose (mic monitor)"
+msgstr "Seçerken kendini duy (mikrofonu dinle)"
+
+msgid "High"
+msgstr "Yüksek"
+
+msgid "Hold for A/B"
+msgstr "A/B için basılı tut"
+
+msgid "Hold to hear without effects, release to hear them again"
+msgstr "Efektsiz duymak için basılı tutun, bırakınca efektler geri gelir"
+
+msgid "Hotkeys"
+msgstr "Kısayollar"
+
+msgid "How should OpenGG work?"
+msgstr "OpenGG nasıl çalışsın?"
+
+msgid "If the uninstaller removed the driver, press \"Install driver\" here: OpenGG installs it from its copy."
+msgstr "Kaldırıcı sürücüyü sildiyse burada \"Sürücüyü kur\"a basın: OpenGG kendi kopyasından kurar."
+
+msgid "Impact noise reduction"
+msgstr "Darbe gürültüsü azaltma"
+
+msgid "Import Sonar presets"
+msgstr "Sonar presetlerini içe aktar"
+
+msgid "Import from file…"
+msgstr "Dosyadan içe aktar…"
+
+msgid "Incoming voices"
+msgstr "Gelen sesler"
+
+msgid "Install SteelSeries GG from steelseries.com and start it once (the Sonar driver is installed with it)."
+msgstr "SteelSeries GG'yi steelseries.com'dan kurup bir kez açın (Sonar sürücüsü onunla kurulur)."
+
+msgid "Install driver"
+msgstr "Sürücüyü kur"
+
+msgid "Install the SteelSeries Sonar driver"
+msgstr "SteelSeries Sonar sürücüsünü kur"
+
+msgid "Keep a copy of the driver so you can uninstall SteelSeries GG later and still reinstall it."
+msgstr "SteelSeries GG'yi sonra kaldırıp sürücüyü yine kurabilmek için bir kopyasını saklayın."
+
+msgid "Keep a local copy"
+msgstr "Yerel kopya sakla"
+
+msgid "Keep the window ready"
+msgstr "Pencereyi hazır tut"
+
+msgid "Keep the window ready for instant opening"
+msgstr "Anında açılması için pencereyi hazır tut"
+
+msgid "LOW MIDS"
+msgstr "ALÇAK MID"
+
+msgid "Language"
+msgstr "Dil"
+
+msgid "Light · ~0.1 MB · ~1% CPU"
+msgstr "Hafif · ~0,1 MB · ~%1 CPU"
+
+msgid "Light: ~0.1 MB, ~1% CPU. Removes steady noise."
+msgstr "Hafif: ~0,1 MB, ~%1 CPU. Sabit gürültüyü siler."
+
+msgid "Lighter, steady background noise."
+msgstr "Daha hafif, sabit arka plan gürültüsü."
+
+msgid "Like NVIDIA Broadcast, on the CPU, with almost no memory. You can change it any time on the Microphone page."
+msgstr "NVIDIA Broadcast gibi, işlemcide, neredeyse hiç bellek kullanmadan. Mikrofon sayfasından her zaman değiştirebilirsiniz."
+
+msgid "Like Sonar: a preset per channel, ChatMix, route apps by dragging."
+msgstr "Sonar gibi: kanal başına preset, ChatMix, sürükleyerek uygulama yönlendirme."
+
+msgid "Local copy kept"
+msgstr "Yerel kopya var"
+
+msgid "Look and startup"
+msgstr "Görünüm ve başlangıç"
+
+msgid "Loud"
+msgstr "Yüksek"
+
+msgid "Loudness and space"
+msgstr "Ses yüksekliği ve uzam"
+
+msgid "Low"
+msgstr "Düşük"
+
+msgid "Low battery alert"
+msgstr "Düşük pil uyarısı"
+
+msgid "MIDS"
+msgstr "ORTA MID"
+
+msgid "Medium"
+msgstr "Orta"
+
+msgid "Mic light"
+msgstr "Mikrofon ışığı"
+
+msgid "Microphone level"
+msgstr "Mikrofon seviyesi"
+
+msgid "Microphone level — say something"
+msgstr "Mikrofon seviyesi — bir şey söyleyin"
+
+msgid "Microphone noise cancelling"
+msgstr "Mikrofon gürültü engelleme"
+
+msgid "Missing"
+msgstr "Yok"
+
+msgid "Mixer"
+msgstr "Mikser"
+
+msgid "Mute"
+msgstr "Sessize al"
+
+msgid "Mute or unmute the microphone"
+msgstr "Mikrofonu sustur / aç"
+
+msgid "Never"
+msgstr "Asla"
+
+msgid "Next"
+msgstr "İleri"
+
+msgid "Next favorite Game preset"
+msgstr "Sonraki favori Oyun preseti"
+
+msgid "No preset for this channel."
+msgstr "Bu kanal için preset yok."
+
+msgid "No supported SteelSeries headset found."
+msgstr "Desteklenen SteelSeries kulaklık bulunamadı."
+
+msgid "No virtual audio driver found"
+msgstr "Sanal ses sürücüsü bulunamadı"
+
+msgid "Noise gate"
+msgstr "Gürültü kapısı"
+
+msgid "Noise reduction"
+msgstr "Gürültü azaltma"
+
+msgid "Not connected"
+msgstr "Bağlı değil"
+
+msgid "Off"
+msgstr "Kapalı"
+
+msgid "Off or out of range"
+msgstr "Kapalı veya menzil dışında"
+
+msgid "On"
+msgstr "Açık"
+
+msgid "One equalizer for all sound. Least CPU and memory."
+msgstr "Tüm ses için tek ekolayzer. En az CPU ve bellek."
+
+msgid "One virtual device, least CPU and memory"
+msgstr "Tek sanal cihaz, en az CPU ve bellek"
+
+msgid "Only the audio driver: no GG, no Sonar effects. Windows will ask for administrator rights."
+msgstr "Yalnızca ses sürücüsü: GG yok, Sonar efektleri yok. Windows yönetici izni isteyecek."
+
+msgid "Open data folder"
+msgstr "Veri klasörünü aç"
+
+msgid "Open source Sonar replacement"
+msgstr "Açık kaynak Sonar alternatifi"
+
+msgid "Open themes folder"
+msgstr "Temalar klasörünü aç"
+
+msgid "OpenGG finds \"CABLE Input\" by itself and makes it your default output."
+msgstr "OpenGG \"CABLE Input\"u kendisi bulur ve varsayılan çıkış yapar."
+
+msgid "OpenGG plays apps through virtual devices (Game, Chat, Media, Aux, Microphone) and mixes them into your headset."
+msgstr "OpenGG uygulamaları sanal cihazlardan (Oyun, Sohbet, Medya, Aux, Mikrofon) alır ve kulaklığınıza karıştırır."
+
+msgid "Option 1: the SteelSeries driver (recommended)"
+msgstr "Seçenek 1: SteelSeries sürücüsü (önerilen)"
+
+msgid "Option 2: VB-Audio Virtual Cable"
+msgstr "Seçenek 2: VB-Audio Virtual Cable"
+
+msgid "Output (headset)"
+msgstr "Çıkış (kulaklık)"
+
+msgid "Output level"
+msgstr "Çıkış seviyesi"
+
+msgid "Overall gain"
+msgstr "Genel kazanç"
+
+msgid "Parametric equalizer"
+msgstr "Parametrik ekolayzer"
+
+msgid "Presets"
+msgstr "Presetler"
+
+msgid "Processed before apps hear your microphone."
+msgstr "Uygulamalar mikrofonunuzu duymadan önce işlenir."
+
+msgid "Q"
+msgstr "Q"
+
+msgid "Quick settings"
+msgstr "Hızlı ayarlar"
+
+msgid "Quiet"
+msgstr "Sessiz"
+
+msgid "Quit GG. You can now uninstall it from Windows Settings > Apps."
+msgstr "GG'den çıkın. Artık Windows Ayarlar > Uygulamalar'dan kaldırabilirsiniz."
+
+msgid "Quit OpenGG"
+msgstr "OpenGG'den çık"
+
+msgid "Reload themes"
+msgstr "Temaları yenile"
+
+msgid "Rename"
+msgstr "Yeniden adlandır"
+
+msgid "Restart Windows when it asks."
+msgstr "İsterse Windows'u yeniden başlatın."
+
+msgid "Run setup again"
+msgstr "Kurulumu yeniden çalıştır"
+
+msgid "SUB BASS"
+msgstr "SUB BAS"
+
+msgid "Save"
+msgstr "Kaydet"
+
+msgid "Save as"
+msgstr "Farklı kaydet"
+
+msgid "Search…"
+msgstr "Ara…"
+
+msgid "Separate channels need the SteelSeries Sonar driver."
+msgstr "Ayrı kanallar için SteelSeries Sonar sürücüsü gerekir."
+
+msgid "Set every band to 0 dB"
+msgstr "Tüm bantları 0 dB yap"
+
+msgid "Set up driver"
+msgstr "Sürücüyü kur"
+
+msgid "Settings"
+msgstr "Ayarlar"
+
+msgid "Show the steps"
+msgstr "Adımları göster"
+
+msgid "Sidetone"
+msgstr "Yan ton"
+
+msgid "Silence below this level."
+msgstr "Bu seviyenin altını sustur."
+
+msgid "Single EQ"
+msgstr "Tek EQ"
+
+msgid "Skip setup"
+msgstr "Kurulumu atla"
+
+msgid "Smart volume"
+msgstr "Akıllı ses (Smart Volume)"
+
+msgid "Sonar presets imported"
+msgstr "Sonar presetleri içe aktarıldı"
+
+msgid "Sonar-style separate virtual devices and ChatMix"
+msgstr "Sonar gibi ayrı sanal cihazlar ve ChatMix"
+
+msgid "Start it"
+msgstr "Başlat"
+
+msgid "Start with Windows"
+msgstr "Windows ile başlat"
+
+msgid "Starts hidden in the tray."
+msgstr "Tepside gizli başlar."
+
+msgid "Startup and window"
+msgstr "Başlangıç ve pencere"
+
+msgid "SteelSeries Sonar driver"
+msgstr "SteelSeries Sonar sürücüsü"
+
+msgid "SteelSeries Sonar driver found — all set"
+msgstr "SteelSeries Sonar sürücüsü bulundu — hazır"
+
+msgid "Stops audio processing; Windows goes back to the headset."
+msgstr "Ses işlemeyi durdurur; Windows kulaklığa geri döner."
+
+msgid "Studio voice"
+msgstr "Stüdyo ses"
+
+msgid "System"
+msgstr "Sistem"
+
+msgid "The OpenGG engine is not running."
+msgstr "OpenGG motoru çalışmıyor."
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Treble boost"
+msgstr "Tiz"
+
+msgid "Turn off when idle"
+msgstr "Boştayken kapan"
+
+msgid "Type"
+msgstr "Tür"
+
+msgid "Unmute"
+msgstr "Sesi aç"
+
+msgid "Used by ClearCast AI. Loaded only while it is switched on."
+msgstr "ClearCast AI kullanır. Yalnızca açıkken yüklenir."
+
+msgid "Using VB-Audio Virtual Cable (single EQ only)"
+msgstr "VB-Audio Virtual Cable kullanılıyor (yalnızca tek EQ)"
+
+msgid "VB-Audio Virtual Cable (single EQ)"
+msgstr "VB-Audio Virtual Cable (tek EQ)"
+
+msgid "Virtual audio driver"
+msgstr "Sanal ses sürücüsü"
+
+msgid "Virtual surround 7.1"
+msgstr "Sanal surround 7.1"
+
+msgid "Voice clarity"
+msgstr "Ses netliği"
+
+msgid "Volume limiter"
+msgstr "Ses sınırlayıcı"
+
+msgid "Volume stabilizer"
+msgstr "Ses seviyesi sabitleyici"
+
+msgid "Volumes and meters per channel. Drag app chips between columns to route them."
+msgstr "Kanal başına ses ve ölçerler. Uygulama çiplerini sütunlar arasında sürükleyerek yönlendirin."
+
+msgid "Welcome to OpenGG"
+msgstr "OpenGG'ye hoş geldiniz"
+
+msgid "When the game outputs 7.1"
+msgstr "Oyun 7.1 çıkış verdiğinde"
+
+msgid "Where OpenGG plays the mix and which microphone it cleans up."
+msgstr "OpenGG karışımı nerede çalar ve hangi mikrofonu temizler."
+
+msgid "Windows default"
+msgstr "Windows varsayılanı"
+
+msgid "Written to the headset when you release a slider."
+msgstr "Kaydırıcıyı bıraktığınızda kulaklığa yazılır."
+
+msgid "You're ready"
+msgstr "Hazırsınız"
+
+msgid "Your headset and microphone"
+msgstr "Kulaklığınız ve mikrofonunuz"
+
+msgid "Your microphone as it is."
+msgstr "Mikrofonunuz olduğu gibi."
+
+msgid "Your voice"
+msgstr "Sesiniz"
+
+msgid "copy"
+msgstr "kopya"
+
+msgid "New version %{version} available"
+msgstr "Yeni sürüm %{version} hazır"
+
+msgid "OpenGG %{version} is available"
+msgstr "OpenGG %{version} yayınlandı"
+
+msgid "You have %{version}."
+msgstr "Sizdeki sürüm: %{version}."
+
+msgid "Download"
+msgstr "İndir"
+
+msgid "Release page"
+msgstr "Sürüm sayfası"
+
+msgid "Later"
+msgstr "Sonra"
+
+msgid "Hides this version; the next one shows again."
+msgstr "Bu sürümü gizler; sonraki sürüm yine gösterilir."
+
+msgid "Close"
+msgstr "Kapat"
+
+msgid "Updates"
+msgstr "Güncellemeler"
+
+msgid "Check for updates daily"
+msgstr "Güncellemeleri her gün denetle"
+
+msgid "Asks GitHub for the latest release; nothing else is sent."
+msgstr "GitHub'dan son sürümü sorar; başka hiçbir şey gönderilmez."
+
+msgid "You're up to date"
+msgstr "Güncelsiniz"
+
+msgid "Links"
+msgstr "Bağlantılar"
+
+msgid "Source code on GitHub"
+msgstr "GitHub'da kaynak kod"
+
+msgid "Report a problem"
+msgstr "Sorun bildir"
+
+msgid "All releases"
+msgstr "Tüm sürümler"
+
+msgid "Legal"
+msgstr "Yasal"
+
+msgid "MIT License · © 2026 OpenGG contributors"
+msgstr "MIT Lisansı · © 2026 OpenGG katkıda bulunanları"
+
+msgid "OpenGG is not affiliated with or endorsed by SteelSeries. SteelSeries, Arctis, Sonar and GG are trademarks of their owners."
+msgstr "OpenGG'nin SteelSeries ile bir bağı yoktur ve SteelSeries tarafından onaylanmamıştır. SteelSeries, Arctis, Sonar ve GG sahiplerinin ticari markalarıdır."
+
+msgid "Privacy: no telemetry, no account. The only network request is the optional update check to GitHub."
+msgstr "Gizlilik: telemetri yok, hesap yok. Tek ağ isteği, isteğe bağlı GitHub güncelleme denetimidir."
+
+msgid "Provided \"as is\", without warranty of any kind."
+msgstr "Hiçbir garanti olmaksızın \"olduğu gibi\" sunulur."
+
+msgid "Built with"
+msgstr "Kullanılan açık kaynak yazılımlar"
+
+msgid "The headset did not apply the change"
+msgstr "Kulaklık değişikliği uygulamadı"
+
+msgid "Changes show at once; the spinner turns off when the headset confirms."
+msgstr "Değişiklik hemen görünür; kulaklık onaylayınca dönen simge kaybolur."
+
+msgid "Restore from SteelSeries GG"
+msgstr "SteelSeries GG'den geri yükle"
+
+msgid "Bring back this preset as GG saved it"
+msgstr "Bu ön ayarı GG'nin kaydettiği hâline döndürür"
+
+msgid "Restored from SteelSeries GG"
+msgstr "SteelSeries GG'den geri yüklendi"
+
+msgid "This preset is not in SteelSeries GG"
+msgstr "Bu ön ayar SteelSeries GG'de yok"
+
+msgid "EQ flattened"
+msgstr "EQ düzleştirildi"
+
+msgid "Next favorite preset: %{channel}"
+msgstr "Sonraki favori ön ayar: %{channel}"
+
+msgid "Mic monitoring on or off"
+msgstr "Mikrofon dinlemeyi aç/kapat"
+
+msgid "Compare: bypass all effects"
+msgstr "Karşılaştır: tüm efektleri atla"
+
+msgid "Switch Single / Multi mode"
+msgstr "Tekli / Çoklu moda geç"
+
+msgid "Add Ctrl, Alt or Shift to the key"
+msgstr "Tuşa Ctrl, Alt veya Shift ekleyin"
+
+msgid "Press a key…"
+msgstr "Bir tuşa basın…"
+
+msgid "Not set"
+msgstr "Atanmadı"
+
+msgid "Click, then press the new keys. Esc cancels, Backspace clears."
+msgstr "Tıklayın, sonra yeni tuşlara basın. Esc iptal eder, Backspace temizler."
+
+msgid "Same keys as another action"
+msgstr "Başka bir eylemle aynı tuşlar"
+
+msgid "Another app already uses these keys"
+msgstr "Bu tuşları başka bir uygulama kullanıyor"
+
+msgid "Activation sounds"
+msgstr "Etkinleştirme sesleri"
+
+msgid "Turned on"
+msgstr "Açılınca"
+
+msgid "Turned off"
+msgstr "Kapanınca"
+
+msgid "Volume"
+msgstr "Ses düzeyi"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Chime"
+msgstr "Çan"
+
+msgid "Blip"
+msgstr "Bip"
+
+msgid "Pop"
+msgstr "Pop"
+
+msgid "Bell"
+msgstr "Zil"
+
+msgid "Click"
+msgstr "Tık"
+
+msgid "Undone"
+msgstr "Geri alındı"
+
+msgid "Undo"
+msgstr "Geri al"
+
+msgid "Use"
+msgstr "Kullan"
+
+msgid "VB-Audio Virtual Cable"
+msgstr "VB-Audio Virtual Cable"
+
+msgid "OpenGG plays apps through virtual devices and mixes them into your headset. Pick one driver, or install both and switch any time in Settings."
+msgstr "OpenGG uygulamaları sanal cihazlardan geçirip kulaklığınızda karıştırır. Bir sürücü seçin ya da ikisini de kurup Ayarlar'dan istediğiniz an geçiş yapın."
+
+msgid "Channels"
+msgstr "Kanallar"
+
+msgid "Game, Chat, Media, Aux + Microphone"
+msgstr "Oyun, Sohbet, Medya, Aux + Mikrofon"
+
+msgid "One (Game); a second cable adds the microphone"
+msgstr "Bir (Oyun); ikinci kablo mikrofonu ekler"
+
+msgid "ChatMix and app routing"
+msgstr "ChatMix ve uygulama yönlendirme"
+
+msgid "Yes"
+msgstr "Evet"
+
+msgid "No"
+msgstr "Hayır"
+
+msgid "Per-channel EQ"
+msgstr "Kanal başına EQ"
+
+msgid "Five presets at once"
+msgstr "Aynı anda beş ön ayar"
+
+msgid "One EQ for all sound"
+msgstr "Tüm ses için tek EQ"
+
+msgid "Mic noise cancelling"
+msgstr "Mikrofon gürültü engelleme"
+
+msgid "Needs the A+B cable pack"
+msgstr "A+B kablo paketi gerekir"
+
+msgid "Install"
+msgstr "Kurulum"
+
+msgid "Comes with SteelSeries GG once; OpenGG keeps a copy"
+msgstr "Bir kez SteelSeries GG ile gelir; OpenGG bir kopyasını saklar"
+
+msgid "Own installer, then restart Windows"
+msgstr "Kendi kurulum programı, ardından Windows yeniden başlatılır"
+
+msgid "License"
+msgstr "Lisans"
+
+msgid "SteelSeries driver, free with GG"
+msgstr "SteelSeries sürücüsü, GG ile ücretsiz"
+
+msgid "Free (A+B cables: donationware)"
+msgstr "Ücretsiz (A+B kablolar: bağış usulü)"
+
+msgid "Memory"
+msgstr "Bellek"
+
+msgid "Kernel driver, no app running"
+msgstr "Çekirdek sürücüsü, çalışan uygulama yok"
+
+msgid "Status"
+msgstr "Durum"
+
+msgid "In use"
+msgstr "Kullanımda"
+
+msgid "Installed"
+msgstr "Kurulu"
+
+msgid "Not installed"
+msgstr "Kurulu değil"
+
+msgid "Only the audio driver: no GG, no Sonar effects."
+msgstr "Yalnızca ses sürücüsü: GG yok, Sonar efektleri yok."
+
+msgid "Windows will ask for administrator rights."
+msgstr "Windows yönetici izni isteyecek."
+
+msgid "Free and small. A second cable (A+B, donationware) enables the microphone."
+msgstr "Ücretsiz ve küçük. İkinci kablo (A+B, bağış usulü) mikrofonu etkinleştirir."
+
+msgid "Done"
+msgstr "Tamam"
+
+msgid "Windows title bar"
+msgstr "Windows başlık çubuğu"
+
+msgid "Uses Windows' own title bar instead of the built-in one."
+msgstr "Uygulamanın kendi başlık çubuğu yerine Windows'unkini kullanır."
+
+msgid "All components and their license texts are listed in THIRD-PARTY-NOTICES.txt next to the program."
+msgstr "Tüm bileşenler ve lisans metinleri programın yanındaki THIRD-PARTY-NOTICES.txt dosyasında listelenir."

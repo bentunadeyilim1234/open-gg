@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/bentunadeyilim1234/open-gg"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Local builds: same settings as release without the slow whole-program LTO. CI and releases keep `release`.
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 16
+incremental = true
+
+# Debug builds: optimize dependencies (DSP, DeepFilterNet/tract are too slow for audio unoptimized).
+[profile.dev.package."*"]
+opt-level = 3
