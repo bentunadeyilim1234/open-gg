@@ -1,14 +1,20 @@
 name: build
 
+# Pull requests: test and build. Every push to main: test, build, and publish a release.
+# The version is the workspace version's major.minor plus the run number as patch (0.1.0 -> 0.1.<run>),
+# written into Cargo.toml before building so the exes report the same version as the release tag.
 on:
   pull_request:
   push:
     branches: [main]
-  release:
-    types: [published]
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
 
 permissions:
-  contents: write # attach the zip to a release
+  contents: write # create the release and its tag
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   windows:
@@ -19,6 +25,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Version
+        shell: pwsh
+        run: |
+          $base = (Select-String -Path Cargo.toml -Pattern '^version = "(\d+)\.(\d+)\.\d+"').Matches[0].Groups
+          $ver = "$($base[1].Value).$($base[2].Value).${{ github.run_number }}"
+          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
+          "VERSION=$ver" | Out-File -Append $env:GITHUB_ENV
+          "Version $ver"
 
       - name: Test
         run: cargo test --workspace --profile fast
@@ -32,8 +47,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          $ver = if ("${{ github.event_name }}" -eq "release") { "${{ github.event.release.tag_name }}" } else { "${{ github.sha }}".Substring(0, 7) }
-          $dir = "OpenGG-$ver-windows-x64"
+          $dir = "OpenGG-v$env:VERSION-windows-x64"
           New-Item -ItemType Directory $dir | Out-Null
           Copy-Item target/release/open-gg.exe, target/release/open-gg-engine.exe, LICENSE, THIRD-PARTY-NOTICES.txt, README.md $dir
           Compress-Archive -Path $dir -DestinationPath "$dir.zip"
@@ -44,8 +58,8 @@ jobs:
           name: OpenGG-windows-x64
           path: ${{ env.ZIP }}
 
-      - name: Attach to release
-        if: github.event_name == 'release'
+      - name: Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" "${{ env.ZIP }}" --clobber
+        run: gh release create "v${{ env.VERSION }}" "${{ env.ZIP }}" --target "${{ github.sha }}" --title "OpenGG v${{ env.VERSION }}" --generate-notes

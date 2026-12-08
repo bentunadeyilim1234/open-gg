@@ -41,13 +41,15 @@ pub struct Shared {
     /// Processed mic samples for the headset (mic monitor); capacity fixed so the audio threads never allocate.
     pub monitor: Mutex<VecDeque<f32>>,
     pub monitor_on: AtomicBool,
+    /// Someone uses the processed mic (an app records it, the monitor or the window's meter): otherwise the mic worker pauses.
+    pub mic_wanted: AtomicBool,
     /// AI denoiser hand-off (built off the audio thread): `Some(x)` = install `x` on the next block.
     pub chat_ai: Mutex<Option<Option<Box<dyn Denoiser>>>>,
     pub mic_ai: Mutex<Option<Option<Box<dyn Denoiser>>>>,
 }
 
 impl Shared {
-    pub fn new() -> Self { Self { params: Mutex::new((0, MixParams::default())), meters: Default::default(), xruns: AtomicU32::new(0), calibration: Default::default(), monitor: Mutex::new(VecDeque::with_capacity(MONITOR_CAP)), monitor_on: AtomicBool::new(false), chat_ai: Mutex::new(None), mic_ai: Mutex::new(None) } }
+    pub fn new() -> Self { Self { params: Mutex::new((0, MixParams::default())), meters: Default::default(), xruns: AtomicU32::new(0), calibration: Default::default(), monitor: Mutex::new(VecDeque::with_capacity(MONITOR_CAP)), monitor_on: AtomicBool::new(false), mic_wanted: AtomicBool::new(true), chat_ai: Mutex::new(None), mic_ai: Mutex::new(None) } }
     pub fn take_meters(&self) -> [f32; 6] { std::array::from_fn(|i| f32::from_bits(self.meters[i].swap(0, Ordering::Relaxed))) }
     pub fn meter(&self, i: usize, buf: &[f32]) {
         let p = buf.iter().fold(0.0f32, |m, x| m.max(x.abs()));
