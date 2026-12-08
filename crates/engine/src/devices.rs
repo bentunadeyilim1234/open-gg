@@ -143,3 +143,52 @@ pub fn restore_sonar_apo(backup: &mut std::collections::BTreeMap<String, String>
         failed
     });
 }
+
+/// Sets `dirty` whenever Windows adds, removes, enables or disables an audio endpoint or changes a default,
+/// so device lookups (several ms each) only run when something changed.
+pub struct Watch { en: windows::Win32::Media::Audio::IMMDeviceEnumerator, client: windows::Win32::Media::Audio::IMMNotificationClient }
+
+#[windows::core::implement(windows::Win32::Media::Audio::IMMNotificationClient)]
+struct DeviceEvents(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+#[allow(non_snake_case)]
+impl windows::Win32::Media::Audio::IMMNotificationClient_Impl for DeviceEvents_Impl {
+    fn OnDeviceStateChanged(&self, _: &windows::core::PCWSTR, _: windows::Win32::Media::Audio::DEVICE_STATE) -> windows::core::Result<()> { self.mark() }
+    fn OnDeviceAdded(&self, _: &windows::core::PCWSTR) -> windows::core::Result<()> { self.mark() }
+    fn OnDeviceRemoved(&self, _: &windows::core::PCWSTR) -> windows::core::Result<()> { self.mark() }
+    fn OnDefaultDeviceChanged(&self, _: windows::Win32::Media::Audio::EDataFlow, _: windows::Win32::Media::Audio::ERole, _: &windows::core::PCWSTR) -> windows::core::Result<()> { self.mark() }
+    // Volume and format changes fire this constantly; a renamed endpoint is caught by the periodic re-check.
+    fn OnPropertyValueChanged(&self, _: &windows::core::PCWSTR, _: &windows::Win32::Foundation::PROPERTYKEY) -> windows::core::Result<()> { Ok(()) }
+}
+impl DeviceEvents_Impl {
+    fn mark(&self) -> windows::core::Result<()> { self.0.store(true, std::sync::atomic::Ordering::Relaxed); Ok(()) }
+}
+
+impl Watch {
+    pub fn new(dirty: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Option<Self> {
+        use windows::Win32::Media::Audio::{IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator};
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        // SAFETY: COM is initialized (MTA) on this thread; the client stays registered until `drop`.
+        unsafe {
+            let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+            let client: IMMNotificationClient = DeviceEvents(dirty).into();
+            en.RegisterEndpointNotificationCallback(&client).ok()?;
+            Some(Self { en, client })
+        }
+    }
+}
+// SAFETY: both objects live in the multithreaded apartment (created after CoInitializeEx(MTA)), where the
+// device enumerator is free-threaded; the controller holding them is only used behind a Mutex.
+unsafe impl Send for Watch {}
+impl Drop for Watch {
+    // SAFETY: unregisters the client registered in `new`.
+    fn drop(&mut self) { unsafe { let _ = self.en.UnregisterEndpointNotificationCallback(&self.client); } }
+}
+
+/// Some app other than OpenGG has an active recording stream on the capture endpoint `id`.
+pub fn recording(en: &DeviceEnumerator, id: &str) -> bool {
+    let me = std::process::id();
+    let Ok(e) = en.get_device(id).and_then(|d| d.get_iaudiosessionmanager()).and_then(|m| m.get_audiosessionenumerator()) else { return true };
+    (0..e.get_count().unwrap_or(0)).filter_map(|i| e.get_session(i).ok())
+        .any(|s| s.get_process_id().is_ok_and(|p| p != me) && matches!(s.get_state(), Ok(wasapi::SessionState::Active)))
+}

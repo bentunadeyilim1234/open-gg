@@ -61,24 +61,26 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
 ## OpenGG vs SteelSeries GG
 
 Measured on one PC (Intel Core i9-13980HX, 32 threads, Windows 11), SteelSeries GG 2026 with Sonar on against
-OpenGG 0.1.0 with DeepFilterNet3 noise cancelling, both idle with no sound playing. CPU is the share of one core
+OpenGG with DeepFilterNet3 noise cancelling, both idle with no sound playing. CPU is the share of one core
 over 30 s; memory is private bytes summed over all of the app's processes.
 
 | | SteelSeries GG (Sonar on) | OpenGG |
 |---|---|---|
 | Install size | 1.3 GB | 52 MB (two exes) |
 | Processes, in the tray / window open | 5 / 13 | 1 / 2 |
-| Memory, in the tray | 341 MB | 24 MB |
+| Memory, in the tray | 341 MB | 25 MB |
 | Memory, window open | 839 MB | 117 MB |
-| Threads, in the tray | 220 | 9–12 |
+| Threads, in the tray | 220 | 15 |
 | Cold start until the window appears | 4.6 s | 0.1–0.2 s |
-| CPU of the app's processes, in the tray | 0.8 % | 4.5 % (Single EQ) – 9.6 % (5 channels) |
-| Windows audio engine (`audiodg.exe`) | 0.2 % CPU, 86 MB | 4.4 % CPU, 276 MB |
+| CPU of the app's processes, in the tray | 0.8 % | 0.8 % with no app using the mic; 1.4–1.7 % (Single EQ) and 2.9 % (5 channels) while it is used |
+| Windows audio engine (`audiodg.exe`) memory | 86 MB | 119 MB with no app using the mic; 274 MB while it is used |
 
-Where GG is ahead: idle CPU. Sonar processes sound inside the Windows audio engine and does nothing while
-everything is silent. OpenGG keeps its capture and playback streams open and runs the noise-cancelling model on
-the microphone all the time, so it costs a few percent of one core (well under 1 % of this CPU) even in silence,
-and the Windows audio engine holds more buffers for those streams. Results on other PCs will differ.
+The microphone path only runs while something uses it: an app recording the virtual microphone, mic monitoring,
+or the window's meter. Otherwise OpenGG closes the microphone streams and keeps the noise-cancelling model loaded,
+so it comes back within about half a second. Most of the `audiodg.exe` memory is the headset's own Windows audio
+effects (on this laptop, Realtek effects added through Intel Smart Sound), which load for any app that opens the
+headset. `audiodg.exe` CPU varied between runs on the same settings (0.1–13 %, the same with older OpenGG
+versions), so it is not compared here. Results on other PCs will differ.
 
 ## Install
 
@@ -110,6 +112,10 @@ cargo test --workspace --release
 cargo build --workspace --release
 .\target\release\open-gg-engine.exe
 ```
+
+Every push to `main` builds a release on GitHub Actions: the version is the workspace version's major.minor
+plus the build number (`0.1.<run>`), and the zip is attached to a `v0.1.<run>` release with notes generated
+from the commits. The app's update check finds it from there.
 
 For day-to-day work use the `fast` profile: the same optimizations without whole-program LTO, so a rebuild
 after a small change takes seconds instead of minutes. Releases and CI's `Build` step use `release`.

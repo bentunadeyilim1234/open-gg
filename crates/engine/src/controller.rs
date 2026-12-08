@@ -10,6 +10,7 @@ use ogg_dsp::mic::{DeepFilter, Denoiser, MicParams, Rnnoise};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 use wasapi::DeviceEnumerator;
 
 struct Worker { stop: Arc<AtomicBool>, handle: JoinHandle<Result<(), String>> }
@@ -60,6 +61,23 @@ pub struct Controller {
     /// Bound actions whose keys Windows refused (taken by another app).
     hotkey_failed: Vec<ogg_core::hotkey::Action>,
     pub update: Option<ogg_core::ipc::UpdateInfo>,
+    /// Set by Windows device notifications; device lookups run only then (and every 30 s as a safety net).
+    dev_dirty: Arc<AtomicBool>,
+    _watch: Option<devices::Watch>,
+    dev: Option<DevCache>,
+    /// Last time the window asked for a snapshot / for meters.
+    watched: Instant,
+    metered: Instant,
+}
+
+/// Device lookups, kept until a device event or a changed setting makes them stale.
+struct DevCache {
+    inputs: (Option<String>, Option<String>, BackendPref, bool),
+    backend: Backend,
+    out: Option<String>,
+    mic: Option<String>,
+    vad: bool,
+    mic_capture: Option<String>,
 }
 
 /// The model behind Sonar's "ClearCast AI" switch.
@@ -79,7 +97,9 @@ impl Controller {
             render: None, mic: None, devices: Vec::new(), apps: Vec::new(),
             headset: Arc::new(Mutex::new(None)), hid_rev: Arc::new(AtomicU64::new(0)), seen_hid_rev: 0, hid_tx,
             warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None,
+            dev_dirty: Arc::new(AtomicBool::new(true)), _watch: None, dev: None, watched: Instant::now(), metered: Instant::now() - Duration::from_secs(60),
         };
+        c._watch = devices::Watch::new(c.dev_dirty.clone());
         c.push_params();
         c
     }
@@ -139,18 +159,21 @@ impl Controller {
     pub fn tick(&mut self) {
         self.ticks += 1;
         let en = DeviceEnumerator::new().ok();
-        if self.ticks % 6 == 1 { self.refresh(en.as_ref()); }
+        let watching = self.watched.elapsed() < Duration::from_secs(3);
+        if let Some(en) = &en { self.devices_sync(en); }
+        // The app list is only shown in the window; without it, only look for SteelSeries Sonar (every 6 s).
+        if self.ticks % if watching { 6 } else { 12 } == 1 { self.refresh(en.as_ref(), watching); }
         let hr = self.hid_rev.load(Ordering::Relaxed);
         if hr != self.seen_hid_rev { self.seen_hid_rev = hr; self.revision += 1; }
 
         self.errors.clear();
-        if let Some(en) = &en {
-            if !self.sonar && self.ticks % 6 == 1 && !devices::vad_present(en) && sys::enable_sonar_endpoints() > 0 { self.ticks = 0; } // re-scan next tick
-            devices::set_pref(self.st.settings.backend);
-            let backend = devices::backend(en).0;
-            let out = devices::pick(en, false, self.st.output_device.as_deref());
-            let micd = devices::pick(en, true, self.st.mic_device.as_deref());
-            let vad = devices::vad_present(en) && !self.sonar;
+        let dev = self.dev.as_ref().map(|d| (d.backend, d.out.clone(), d.mic.clone(), d.vad, d.mic_capture.clone()));
+        if let (Some(en), Some((backend, out, micd, present, mic_capture))) = (&en, dev) {
+            if !self.sonar && self.ticks % 6 == 1 && !present && sys::enable_sonar_endpoints() > 0 { self.dev_dirty.store(true, Ordering::Relaxed); }
+            let vad = present && !self.sonar;
+            let listening = self.st.settings.mic_monitor || self.metered.elapsed() < Duration::from_millis(1500)
+                || mic_capture.as_deref().is_none_or(|id| devices::recording(en, id));
+            self.shared.mic_wanted.store(listening, Ordering::Relaxed);
             if vad && !self.apo_checked {
                 self.apo_checked = true;
                 if devices::detach_sonar_apo(en, &mut self.st.apo_backup) > 0 { self.st.save(); }
@@ -221,20 +244,36 @@ impl Controller {
         self.st.save();
     }
 
-    fn refresh(&mut self, en: Option<&DeviceEnumerator>) {
-        let Some(en) = en else { return };
-        let devices = devices::list(en);
-        let apps = devices::sessions(en, &sys::processes());
+    /// Re-reads devices after a Windows device event, a changed device setting, or every 30 s.
+    fn devices_sync(&mut self, en: &DeviceEnumerator) {
+        let st = &self.st;
+        let inputs = (st.output_device.clone(), st.mic_device.clone(), st.settings.backend, self.sonar);
+        let stale = self.dev_dirty.swap(false, Ordering::Relaxed) || self.ticks % 60 == 1 || self.dev.as_ref().is_none_or(|d| d.inputs != inputs);
+        if !stale { return; }
+        devices::set_pref(st.settings.backend);
         let (backend, sonar_present, vb_present) = devices::backend(en);
+        let d = DevCache {
+            backend, out: devices::pick(en, false, st.output_device.as_deref()), mic: devices::pick(en, true, st.mic_device.as_deref()),
+            vad: devices::vad_present(en), mic_capture: devices::vad_capture_mic(en), inputs,
+        };
         let driver = DriverStatus { backend, sonar_present, vb_present, gg_driver: crate::vad::gg_dir().is_some(), local_copy: crate::vad::has_local_copy() };
         if driver != self.driver { self.driver = driver; self.revision += 1; }
-        self.sonar = sys::processes().values().any(|n| n.eq_ignore_ascii_case("SteelSeriesSonar.exe"));
+        let devices = devices::list(en);
+        if devices != self.devices { self.devices = devices; self.revision += 1; }
+        self.dev = Some(d);
+    }
+
+    fn refresh(&mut self, en: Option<&DeviceEnumerator>, apps: bool) {
+        let Some(en) = en else { return };
+        let procs = sys::processes();
+        let apps = if apps { devices::sessions(en, &procs) } else { self.apps.clone() };
+        self.sonar = procs.values().any(|n| n.eq_ignore_ascii_case("SteelSeriesSonar.exe"));
         let mut w = Vec::new();
-        if !devices::vad_present(en) { w.push(t("SteelSeries Sonar virtual audio driver not found.").into_owned()); }
+        if !self.dev.as_ref().is_some_and(|d| d.vad) { w.push(t("SteelSeries Sonar virtual audio driver not found.").into_owned()); }
         if self.sonar { w.push(t("SteelSeries Sonar is running, OpenGG is waiting. Turn Sonar off in GG (or quit GG).").into_owned()); }
         w.extend(self.errors.iter().cloned());
-        if devices != self.devices || apps != self.apps || w != self.warnings {
-            (self.devices, self.apps, self.warnings) = (devices, apps, w);
+        if apps != self.apps || w != self.warnings {
+            (self.apps, self.warnings) = (apps, w);
             self.revision += 1;
         }
     }
@@ -253,8 +292,13 @@ impl Controller {
     pub fn handle(&mut self, r: Request) -> Reply {
         use Request::*;
         let reply = match r {
-            Snapshot { since } => return Reply::Snapshot((since != self.revision).then(|| Box::new(self.snapshot()))),
-            Meters => return Reply::Meters(self.shared.take_meters()),
+            Snapshot { since } => {
+                // The window just (re)appeared: give it a fresh app list instead of one from before it was closed.
+                if self.watched.elapsed() > Duration::from_secs(3) { self.watched = Instant::now(); self.refresh(DeviceEnumerator::new().ok().as_ref(), true); }
+                self.watched = Instant::now();
+                return Reply::Snapshot((since != self.revision).then(|| Box::new(self.snapshot())));
+            }
+            Meters => { self.metered = Instant::now(); self.shared.mic_wanted.store(true, Ordering::Relaxed); return Reply::Meters(self.shared.take_meters()) }
             GetPreset(id) => return Reply::Preset(self.st.preset(&id).cloned()),
             SetPresetData { id, data } => match self.st.preset_mut(&id) { Some(p) => { p.data = data; Reply::Ok } None => Reply::Err(t("No such preset").into()) },
             SelectPreset { channel, id } => {
@@ -315,7 +359,7 @@ impl Controller {
                 let id = channel.and_then(|c| devices::vad_render(&en, c)).and_then(|d| d.get_id().ok());
                 if channel.is_some() && id.is_none() { return Reply::Err(t("No virtual device for this channel").into()); }
                 return match sys::route_process(pid, id.as_deref(), false) {
-                    Ok(()) => { self.refresh(Some(&en)); Reply::Ok }
+                    Ok(()) => { self.refresh(Some(&en), true); Reply::Ok }
                     Err(e) => Reply::Err(e.to_string()),
                 };
             }
