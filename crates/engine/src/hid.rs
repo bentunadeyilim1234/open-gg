@@ -8,12 +8,13 @@ use std::time::{Duration, Instant};
 pub fn run(info: Arc<Mutex<Option<Info>>>, rev: Arc<AtomicU64>, rx: mpsc::Receiver<HeadsetCmd>) {
     let mut dev: Option<Headset> = None;
     let mut next_poll = Instant::now();
+    let mut save_at: Option<Instant> = None;
     let publish = |v: Option<Info>| {
         let mut g = info.lock().unwrap();
         if *g != v { *g = v; rev.fetch_add(1, Ordering::Relaxed); }
     };
     loop {
-        let wait = next_poll.saturating_duration_since(Instant::now());
+        let wait = save_at.map_or(next_poll, |s| s.min(next_poll)).saturating_duration_since(Instant::now());
         let cmd = match rx.recv_timeout(wait) {
             Ok(c) => Some(c),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -23,6 +24,13 @@ pub fn run(info: Arc<Mutex<Option<Info>>>, rev: Arc<AtomicU64>, rx: mpsc::Receiv
         let Some(h) = &dev else { publish(None); next_poll = Instant::now() + Duration::from_secs(10); continue };
         // Slider drags queue many values: write only the latest per setting.
         let mut cmds: Vec<HeadsetCmd> = cmd.into_iter().chain(rx.try_iter()).collect();
+        if cmds.is_empty() && save_at.is_some_and(|s| s <= Instant::now()) {
+            // Settings apply at once; storing them is deferred until a slider drag has settled.
+            save_at = None;
+            if h.save().is_err() { dev = None; }
+            continue;
+        }
+        if !cmds.is_empty() { save_at = Some(Instant::now() + Duration::from_millis(800)); }
         let mut seen = Vec::new();
         cmds.reverse();
         cmds.retain(|c| { let k = std::mem::discriminant(c); let new = !seen.contains(&k); seen.push(k); new });

@@ -4,7 +4,7 @@ use crate::widgets::*;
 use crate::{setup, App};
 use egui::{CornerRadius, RichText, Ui};
 use ogg_core::i18n::t;
-use ogg_core::ipc::{Request, UpdateInfo};
+use ogg_core::ipc::{Request, UpdateInfo, UpdateState};
 
 pub const REPO: &str = "https://github.com/bentunadeyilim1234/open-gg";
 
@@ -46,10 +46,14 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         ui.add_space(8.0);
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| notes(ui, &u.notes));
         ui.add_space(10.0);
+        let busy = matches!(app.snap.update_state, UpdateState::Installing | UpdateState::Restarting);
+        if busy { ui.horizontal(|ui| { ui.add(egui::Spinner::new()); ui.label(t("Downloading and installing… OpenGG restarts by itself.")); }); ui.add_space(6.0); }
+        if let UpdateState::Failed(e) = &app.snap.update_state { ui.add(egui::Label::new(RichText::new(format!("{}: {e}", t("Update failed"))).color(pal().danger)).wrap()); ui.add_space(6.0); }
         ui.horizontal(|ui| {
             if let Some(a) = &u.asset_url {
-                let b = egui::Button::new(RichText::new(t("Download")).font(semi(14.0)).color(crate::theme::on_accent(pal()))).fill(pal().accent);
-                if ui.add(b).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(a)); }
+                let b = egui::Button::new(RichText::new(t("Update and restart")).font(semi(14.0)).color(crate::theme::on_accent(pal()))).fill(pal().accent);
+                if ui.add_enabled(!busy, b).clicked() { app.send(Request::InstallUpdate); }
+                if ui.button(t("Download")).on_hover_text(t("Opens the zip in the browser, to install by hand.")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(a)); }
             }
             if ui.button(t("Release page")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(&u.url)); }
             if ui.button(t("Later")).on_hover_text(t("Hides this version; the next one shows again.")).clicked() {
@@ -81,14 +85,21 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         });
         ui.label(RichText::new(t("Asks GitHub for the latest release; nothing else is sent.")).small().color(pal().dim));
         ui.add_space(6.0);
-        match app.snap.update.clone() {
-            Some(u) => { if ui.button(t("New version %{version} available").replace("%{version}", &format!("v{}", u.version))).clicked() {
-                app.set_settings(|s| s.skipped_version.clear());
-                app.update_open = true;
-            } }
-            None if app.snap.settings.check_updates => { ui.label(RichText::new(t("You're up to date")).color(pal().ok)); }
-            None => {}
-        }
+        ui.horizontal(|ui| {
+            let checking = app.snap.update_state == UpdateState::Checking;
+            if ui.add_enabled(!checking && app.snap.update_state != UpdateState::Installing, egui::Button::new(t("Check now"))).clicked() { app.send(Request::CheckUpdates); }
+            match (&app.snap.update_state, app.snap.update.clone()) {
+                (UpdateState::Checking, _) => { ui.add(egui::Spinner::new()); ui.label(t("Checking…")); }
+                (UpdateState::Installing | UpdateState::Restarting, _) => { ui.add(egui::Spinner::new()); ui.label(t("Installing the update…")); }
+                (_, Some(u)) => { if ui.button(t("New version %{version} available").replace("%{version}", &format!("v{}", u.version))).clicked() {
+                    app.set_settings(|s| s.skipped_version.clear());
+                    app.update_open = true;
+                } }
+                (UpdateState::Failed(e), None) => { ui.add(egui::Label::new(RichText::new(format!("{}: {e}", t("Could not check"))).color(pal().danger)).wrap()); }
+                (UpdateState::Checked, None) => { ui.label(RichText::new(t("You're up to date")).color(pal().ok)); }
+                (UpdateState::NotChecked, None) => {}
+            }
+        });
     });
     ui.add_space(12.0);
     card(ui, |ui| {

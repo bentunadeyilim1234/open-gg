@@ -67,9 +67,12 @@ impl Headset {
 
     /// Sends `req` and waits for a report starting with `tag`; other reports (GG polling too) are skipped.
     fn query(&self, req: u8, tag: u8) -> hidapi::HidResult<Option<[u8; 128]>> {
+        let mut buf = [0u8; 128];
+        // Every open handle gets every report (other apps' queries too): drop what queued up before asking,
+        // or an old settings frame is taken for the answer.
+        while self.dev.read_timeout(&mut buf, 0)? > 0 {}
         self.send(&[req])?;
         let deadline = Instant::now() + Duration::from_millis(500);
-        let mut buf = [0u8; 128];
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             let n = self.dev.read_timeout(&mut buf, left.as_millis() as i32)?;
             if n == 0 { break; }
@@ -81,14 +84,16 @@ impl Headset {
     pub fn status(&self) -> hidapi::HidResult<Option<Status>> { Ok(self.query(0xB0, 0xB0)?.and_then(|b| parse_status(&b))) }
     pub fn settings(&self) -> hidapi::HidResult<Option<Settings>> { Ok(self.query(0x20, 0x20)?.and_then(|b| parse_settings(&b))) }
 
-    fn save(&self) -> hidapi::HidResult<()> { self.send(&[0x09])?; self.send(&[0x35, 0x01]) }
-    pub fn set_sidetone(&self, level: u8) -> hidapi::HidResult<()> { self.send(&[0x39, level.min(10)])?; self.save() }
-    pub fn set_mic_volume(&self, level: u8) -> hidapi::HidResult<()> { self.send(&[0x37, level.min(15)])?; self.save() }
-    /// Brightness as the headset takes it: 0 off, 1 low, 4 medium, 10 high.
-    pub fn set_mic_led(&self, value: u8) -> hidapi::HidResult<()> { self.send(&[0xAE, value.min(10)])?; self.save() }
-    pub fn set_volume_limiter(&self, on: bool) -> hidapi::HidResult<()> { self.send(&[0x27, on as u8])?; self.save() }
+    /// Stores the current settings in the base station's memory. Separate from the setters: writing memory
+    /// can briefly disturb the headset's audio, so callers save once after a burst of changes.
+    pub fn save(&self) -> hidapi::HidResult<()> { self.send(&[0x09])?; self.send(&[0x35, 0x01]) }
+    pub fn set_sidetone(&self, level: u8) -> hidapi::HidResult<()> { self.send(&[0x39, level.min(10)]) }
+    pub fn set_mic_volume(&self, level: u8) -> hidapi::HidResult<()> { self.send(&[0x37, level.min(15)]) }
+    /// Brightness of the mute light (lit while the mic is muted), as the headset takes it: 0 off, 1 low, 4 medium, 10 high.
+    pub fn set_mic_led(&self, value: u8) -> hidapi::HidResult<()> { self.send(&[0xAE, value.min(10)]) }
+    pub fn set_volume_limiter(&self, on: bool) -> hidapi::HidResult<()> { self.send(&[0x27, on as u8]) }
     pub fn set_inactive_minutes(&self, m: u8) -> hidapi::HidResult<()> { self.send(&[0xA3, m]) }
-    pub fn set_eq(&self, bands: &[DeviceBand]) -> hidapi::HidResult<()> { self.dev.write(&encode_eq(bands))?; self.save() }
+    pub fn set_eq(&self, bands: &[DeviceBand]) -> hidapi::HidResult<()> { self.dev.write(&encode_eq(bands)).map(|_| ()) }
 }
 
 #[cfg(test)]

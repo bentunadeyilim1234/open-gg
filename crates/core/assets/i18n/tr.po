@@ -912,3 +912,39 @@ msgstr "Uygulamanın kendi başlık çubuğu yerine Windows'unkini kullanır."
 
 msgid "All components and their license texts are listed in THIRD-PARTY-NOTICES.txt next to the program."
 msgstr "Tüm bileşenler ve lisans metinleri programın yanındaki THIRD-PARTY-NOTICES.txt dosyasında listelenir."
+
+msgid "Mute light"
+msgstr "Sessiz ışığı"
+
+msgid "The light on the microphone that shows while it is muted."
+msgstr "Mikrofon sessizdeyken yanan ışık."
+
+msgid "This release has no download for Windows"
+msgstr "Bu sürümün Windows için indirmesi yok"
+
+msgid "Downloading and installing… OpenGG restarts by itself."
+msgstr "İndiriliyor ve kuruluyor… OpenGG kendiliğinden yeniden başlayacak."
+
+msgid "Update failed"
+msgstr "Güncelleme başarısız"
+
+msgid "Update and restart"
+msgstr "Güncelle ve yeniden başlat"
+
+msgid "Opens the zip in the browser, to install by hand."
+msgstr "Zip dosyasını tarayıcıda açar; elle kurmak için."
+
+msgid "Check now"
+msgstr "Şimdi denetle"
+
+msgid "Checking…"
+msgstr "Denetleniyor…"
+
+msgid "Installing the update…"
+msgstr "Güncelleme kuruluyor…"
+
+msgid "Could not check"
+msgstr "Denetlenemedi"
+
+msgid "Virtual microphone not found (with VB-Cable it needs the A+B pack)"
+msgstr "Sanal mikrofon bulunamadı (VB-Cable ile A+B paketi gerekir)"

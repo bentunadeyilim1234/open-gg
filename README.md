@@ -31,7 +31,7 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
   included); the window is a separate process that can be closed to free its memory, or kept warm for instant opening.
   See [OpenGG vs SteelSeries GG](#opengg-vs-steelseries-gg).
 - Themes (Dark, Light, Mocha and your own JSON themes), a built-in title bar (or Windows' own, in Settings),
-  English and Turkish, update check from GitHub releases.
+  English and Turkish, update check from GitHub releases with one-click install.
 
 ## Screenshots
 
@@ -55,7 +55,7 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
 | Headset | Arctis Nova 5 / 5X: battery, sidetone, mic volume / light, limiter, auto-off | Other Arctis models are not supported yet |
 | Driver install | Installs the Sonar driver from GG's files or OpenGG's own copy | Tested on a few machines only |
 | Hotkeys and sounds | Rebindable global hotkeys, conflict detection, 5 built-in sounds | — |
-| Updates | Daily check of GitHub releases, release notes in the app | Download opens the browser; no auto-install |
+| Updates | Daily or on-demand check of GitHub releases, release notes and one-click install and restart in the app | Installs only when you click; a program folder that needs admin rights (Program Files) cannot update itself |
 | Platforms | Windows 10 / 11, x64 | No macOS or Linux |
 
 ## OpenGG vs SteelSeries GG
@@ -141,8 +141,8 @@ Settings live in `%APPDATA%\open-gg\state.json` (with a `.bak` and 7 daily backu
 
 ## Privacy
 
-No telemetry and no account. The only network request is the optional daily update check to the GitHub
-releases API, which you can turn off in **About**.
+No telemetry and no account. The only network requests are the optional daily update check to the GitHub
+releases API, which you can turn off in **About**, and the release download when you click **Update and restart**.
 
 ## License
 

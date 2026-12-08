@@ -95,7 +95,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                         spinner(app, ui, "limiter");
                         ui.end_row();
                         let cur = pending(app, "led", h.mic_led.map_or(-1, |v| v as i32));
-                        ui.label(RichText::new(t("Mic light")).font(semi(13.5)));
+                        ui.label(RichText::new(t("Mute light")).font(semi(13.5))).on_hover_text(t("The light on the microphone that shows while it is muted."));
                         ui.horizontal(|ui| {
                             for (v, l) in [(0, t("Off")), (1, t("Low")), (4, t("Medium")), (10, t("High"))] {
                                 if ui.selectable_label(cur == v, l).clicked() { set(app, "led", v, HeadsetCmd::MicLed(v as u8)); }

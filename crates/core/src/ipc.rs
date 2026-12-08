@@ -112,6 +112,20 @@ pub struct UpdateInfo {
     pub asset_url: Option<String>,
 }
 
+/// Where the update check or install stands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+pub enum UpdateState {
+    #[default]
+    NotChecked,
+    Checking,
+    /// Checked; `Snapshot::update` says whether a newer release exists.
+    Checked,
+    Failed(String),
+    Installing,
+    /// Files replaced; the engine restarts into the new version (the window closes and reopens).
+    Restarting,
+}
+
 /// Everything the UI shows, except preset bodies and meters.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
 pub struct Snapshot {
@@ -140,6 +154,8 @@ pub struct Snapshot {
     /// A newer GitHub release, when the update check found one.
     #[serde(default)]
     pub update: Option<UpdateInfo>,
+    #[serde(default)]
+    pub update_state: UpdateState,
     /// Bumped on every change, so the UI can skip identical snapshots.
     pub revision: u64,
 }
@@ -184,6 +200,10 @@ pub enum Request {
     KeepVadCopy,
     /// A/B comparison: bypass every effect while true (not saved).
     Bypass(bool),
+    /// Ask GitHub for the latest release now (the answer arrives in later snapshots).
+    CheckUpdates,
+    /// Download the newer release, replace the program files and restart into it.
+    InstallUpdate,
     /// Stop the engine; Windows defaults go back to the real headset.
     Quit,
 }

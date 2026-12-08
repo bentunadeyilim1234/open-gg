@@ -30,11 +30,12 @@ pub fn run(shared: Arc<Shared>, params: Arc<Mutex<(u64, MicParams)>>, mic: Strin
         // own effects), but keep the chain and its AI model so listening resumes without reloading it.
         if !shared.mic_wanted.load(Ordering::Relaxed) { std::thread::sleep(std::time::Duration::from_millis(50)); continue; }
 
+        // The virtual cable first: without it, opening the headset mic would only load its effects for nothing.
+        let vad = devices::vad_render(&en, Channel::Mic).ok_or_else(|| ogg_core::i18n::t("Virtual microphone not found (with VB-Cable it needs the A+B pack)").into_owned())?;
         let mut cap_client = en.get_device(&mic).map_err(e)?.get_iaudioclient().map_err(e)?;
         cap_client.initialize_client(&mono, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 200_000 }, None).map_err(e)?;
         let ev = cap_client.set_get_eventhandle().map_err(e)?;
         let cap = cap_client.get_audiocaptureclient().map_err(e)?;
-        let vad = devices::vad_render(&en, Channel::Mic).ok_or("Virtual microphone not found (with VB-Cable it needs the A+B pack)")?;
         let mut out_client = vad.get_iaudioclient().map_err(e)?;
         out_client.initialize_client(&mono, Direction::Render, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 500_000 }, None).map_err(e)?;
         let render = out_client.get_audiorenderclient().map_err(e)?;
