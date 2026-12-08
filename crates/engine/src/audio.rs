@@ -78,12 +78,14 @@ struct Source { gain: f32, idx: usize, nch: usize, cap: AudioCaptureClient, _cli
 /// The Sonar VAD hands some endpoints back to loopback attenuated (measured -13.5 dB on Game/Media/Aux,
 /// 0 dB on Chat; Sonar's APO hid this). Plays a quiet 997 Hz tone into `dev` for ~150 ms before our
 /// output starts (so nobody hears it), reads it back, and returns the factor that restores unity.
-fn loopback_gain(dev: &Device) -> f32 {
+/// Measured in the layout the source is captured in: Windows' downmix of a 7.1 loopback to stereo is what
+/// attenuates it, so a stereo reading would over-boost the 7.1 Game capture.
+fn loopback_gain(dev: &Device, nch: usize) -> f32 {
     const F: f64 = 997.0;
     const AMP: f64 = 0.01; // -40 dBFS
     let run = || -> Result<f32, WasapiError> {
         let mut cap = dev.get_iaudioclient()?;
-        cap.initialize_client(&fmt(2), Direction::Capture, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }, None)?;
+        cap.initialize_client(&fmt(nch), Direction::Capture, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }, None)?;
         let cc = cap.get_audiocaptureclient()?;
         let mut out = dev.get_iaudioclient()?;
         out.initialize_client(&fmt(2), Direction::Render, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }, None)?;
@@ -103,7 +105,7 @@ fn loopback_gain(dev: &Device) -> f32 {
         cap.stop_stream()?;
         let mut f = VecDeque::new();
         floats(&q.into_iter().collect::<Vec<u8>>(), &mut f);
-        let left: Vec<f64> = f.iter().step_by(2).map(|x| *x as f64).collect();
+        let left: Vec<f64> = f.iter().step_by(nch).map(|x| *x as f64).collect();
         let tail = &left[left.len() / 3..]; // skip the start-up ramp
         let level = goertzel(tail, F / RATE as f64) / AMP;
         // Outside -24..+6 dB the reading is not our tone (silence, or an app playing loudly at 997 Hz).
@@ -146,9 +148,12 @@ pub fn run(shared: Arc<Shared>, output: String, channels: Vec<Channel>, stop: Ar
         let Some(dev) = devices::vad_render(&en, ch) else { continue };
         let id = dev.get_id().unwrap_or_default();
         let cached = shared.calibration.lock().unwrap().get(&id).copied();
-        let gain = cached.unwrap_or_else(|| { let g = loopback_gain(&dev); shared.calibration.lock().unwrap().insert(id, g); g });
+        // Only the Sonar VAD attenuates its loopback. VB-Cable returns unity, and its longer latency made the
+        // short test tone read low, which turned into a ~+11 dB boost.
+        let sonar = dev.get_friendlyname().is_ok_and(|n| n.contains("Sonar"));
         // Game is always captured as 7.1 so switching virtual surround never reopens the stream.
         let nch = if ch == Channel::Game { 8 } else { 2 };
+        let gain = if !sonar { 1.0 } else { cached.unwrap_or_else(|| { let g = loopback_gain(&dev, nch); shared.calibration.lock().unwrap().insert(id, g); g }) };
         let mut c = dev.get_iaudioclient().map_err(e)?;
         c.initialize_client(&fmt(nch), Direction::Capture, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }, None).map_err(e)?;
         let cap = c.get_audiocaptureclient().map_err(e)?;
