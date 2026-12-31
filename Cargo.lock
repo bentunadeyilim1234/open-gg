@@ -1308,18 +1308,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fastframe-power"
-version = "0.20.0"
-source = "git+https://github.com/crmne/fastframe?tag=v0.20.0#f142683166d072838277c8502e83786d492c00b2"
-dependencies = [
- "log",
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
- "windows-sys 0.61.2",
- "zbus",
-]
-
-[[package]]
 name = "fastframe-text"
 version = "0.20.0"
 source = "git+https://github.com/crmne/fastframe?tag=v0.20.0#f142683166d072838277c8502e83786d492c00b2"
@@ -2814,7 +2802,6 @@ dependencies = [
  "fastframe-autostart",
  "fastframe-instance",
  "fastframe-notifications",
- "fastframe-power",
  "fastframe-tray",
  "ogg-core",
  "ogg-dsp",

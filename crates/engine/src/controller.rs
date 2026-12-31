@@ -13,17 +13,16 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wasapi::DeviceEnumerator;
 
-/// How long a worker that failed waits before the same setup is tried again; one that had run longer than this
-/// (the device changed its format, say) restarts at once. Each try opens the devices, and
+/// How long a worker that failed waits before the same setup is tried again. Each try opens the devices, and
 /// audio effects some drivers load per stream (Realtek's) keep memory in audiodg every time.
 const RETRY: Duration = Duration::from_secs(15);
 
-struct Worker { since: Instant, stop: Arc<AtomicBool>, handle: JoinHandle<Result<(), String>> }
+struct Worker { stop: Arc<AtomicBool>, handle: JoinHandle<Result<(), String>> }
 impl Worker {
     fn spawn(name: &str, f: impl FnOnce(Arc<AtomicBool>) -> Result<(), String> + Send + 'static) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
-        Self { since: Instant::now(), stop, handle: std::thread::Builder::new().name(name.into()).spawn(move || f(s)).unwrap() }
+        Self { stop, handle: std::thread::Builder::new().name(name.into()).spawn(move || f(s)).unwrap() }
     }
     fn finish(self) -> Result<(), String> { self.stop.store(true, Ordering::Relaxed); self.handle.join().unwrap_or(Err("worker panicked".into())) }
 }
@@ -60,8 +59,6 @@ pub struct Controller {
     save_due: bool,
     ticks: u64,
     defaults_set: Option<(Mode, Backend)>,
-    /// Whether the Chat/Media/Aux endpoints were last shown or hidden (None: not decided, or GG was in charge).
-    extras_shown: Option<bool>,
     seen_xruns: u32,
     /// A/B: effects off for comparison; not saved.
     pub bypass: bool,
@@ -112,7 +109,7 @@ impl Controller {
             st, shared: Arc::new(Shared::new()), mic_params: Arc::new(Mutex::new((0, MicParams::default()))),
             render: None, mic: None, render_failed: None, mic_failed: None, devices: Vec::new(), apps: Vec::new(),
             headset: Arc::new(Mutex::new(None)), hid_rev: Arc::new(AtomicU64::new(0)), seen_hid_rev: 0, hid_tx,
-            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, extras_shown: None, seen_xruns: 0, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None, update_state: UpdateState::NotChecked, update_tx: None, restart: false,
+            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, seen_xruns: 0, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None, update_state: UpdateState::NotChecked, update_tx: None, restart: false,
             dev_dirty: Arc::new(AtomicBool::new(true)), _watch: None, dev: None, watched: Instant::now(), metered: Instant::now() - Duration::from_secs(60),
         };
         c._watch = devices::Watch::new(c.dev_dirty.clone());
@@ -184,18 +181,9 @@ impl Controller {
         self.errors.clear();
         let dev = self.dev.as_ref().map(|d| (d.backend, d.out.clone(), d.mic.clone(), d.vad, d.mic_capture.clone()));
         if let (Some(en), Some((backend, out, micd, present, mic_capture))) = (&en, dev) {
-            if self.sonar { (self.defaults_set, self.extras_shown) = (None, None); } // GG changes both; redo them when it quits
-            // Game and Microphone are always shown, also with VB-Cable: otherwise the Sonar driver counts as installed
-            // but can never be picked. The others only while they are read.
-            let extras = backend == Backend::SonarVad && self.st.mode == Mode::Multi;
-            if !self.sonar && (self.extras_shown != Some(extras) || self.ticks % 6 == 1 && !self.driver.sonar_present) {
-                self.extras_shown = Some(extras);
-                if sys::show_sonar_endpoints(|n| extras || ![Channel::Chat, Channel::Media, Channel::Aux].iter().any(|c| n.contains(c.vad_endpoint()))) > 0 {
-                    self.dev_dirty.store(true, Ordering::Relaxed);
-                    self.apo_checked = false; // endpoints that were hidden still have Sonar's effects
-                    return; // the workers start on the next tick, with the new endpoints
-                }
-            }
+            // GG turns its endpoints off when it quits. Turn them back on whenever they are missing, also when VB-Cable
+            // is there: otherwise the Sonar driver counts as installed but can never be picked.
+            if !self.sonar && self.ticks % 6 == 1 && !self.driver.sonar_present && sys::enable_sonar_endpoints() > 0 { self.dev_dirty.store(true, Ordering::Relaxed); }
             let vad = present && !self.sonar;
             let listening = self.st.settings.mic_monitor || self.metered.elapsed() < Duration::from_millis(1500)
                 || mic_capture.as_deref().is_none_or(|id| devices::recording(en, id));
@@ -227,8 +215,7 @@ impl Controller {
     fn sync_render(&mut self, key: Option<RenderKey>) {
         if let Some((k, w)) = self.render.take() {
             if Some(&k) == key.as_ref() && !w.handle.is_finished() { self.render = Some((k, w)); return; }
-            let ran = w.since.elapsed();
-            if let Err(e) = w.finish() { if ran < RETRY { self.render_failed = Some((k, Instant::now(), format!("{}: {e}", t("Audio output")))); } }
+            if let Err(e) = w.finish() { self.render_failed = Some((k, Instant::now(), format!("{}: {e}", t("Audio output")))); }
         }
         self.ai_sent[0] = None; // a new worker starts without AI; sync_ai sends it
         if let Some((k, at, e)) = &self.render_failed {
@@ -244,8 +231,7 @@ impl Controller {
     fn sync_mic(&mut self, key: Option<MicKey>) {
         if let Some((k, w)) = self.mic.take() {
             if Some(&k) == key.as_ref() && !w.handle.is_finished() { self.mic = Some((k, w)); return; }
-            let ran = w.since.elapsed();
-            if let Err(e) = w.finish() { if ran < RETRY { self.mic_failed = Some((k, Instant::now(), format!("{}: {e}", t("Microphone")))); } }
+            if let Err(e) = w.finish() { self.mic_failed = Some((k, Instant::now(), format!("{}: {e}", t("Microphone")))); }
         }
         self.ai_sent[1] = None;
         if let Some((k, at, e)) = &self.mic_failed {
@@ -282,39 +268,28 @@ impl Controller {
         if !self.st.apo_backup.is_empty() { self.restore_apo(); }
         // Only undo what we changed; with Sonar in charge the defaults are its business.
         if let (Some(_), Ok(en)) = (self.defaults_set, DeviceEnumerator::new()) {
-            let all = devices::list(&en);
-            for id in [devices::pick(&all, false, self.st.output_device.as_deref(), self.st.default_output.as_deref()),
-                       devices::pick(&all, true, self.st.mic_device.as_deref(), self.st.default_mic.as_deref())].into_iter().flatten() {
-                let _ = sys::set_default_device(&id, &sys::ALL_ROLES); // best effort: nothing else to do if Windows refuses
-            }
-            sys::show_sonar_endpoints(|_| false); // apps routed to a channel go back to the headset
+            let o = devices::pick(&en, false, self.st.output_device.as_deref()).map(|o| sys::set_default_device(&o, &sys::ALL_ROLES));
+            let m = devices::pick(&en, true, self.st.mic_device.as_deref()).map(|m| sys::set_default_device(&m, &sys::ALL_ROLES));
+            let _ = (o, m); // best effort: nothing else to do if Windows refuses
         }
         self.st.save();
     }
 
     /// Re-reads devices after a Windows device event, a changed device setting, or every 30 s.
     fn devices_sync(&mut self, en: &DeviceEnumerator) {
-        let st = &mut self.st;
+        let st = &self.st;
         let inputs = (st.output_device.clone(), st.mic_device.clone(), st.settings.backend, self.sonar);
         let stale = self.dev_dirty.swap(false, Ordering::Relaxed) || self.ticks % 60 == 1 || self.dev.as_ref().is_none_or(|d| d.inputs != inputs);
         if !stale { return; }
         devices::set_pref(st.settings.backend);
         let (backend, sonar_present, vb_present) = devices::backend(en);
-        let devices = devices::list(en);
-        // Remembered only until we replace the Windows defaults: after that they name our virtual devices.
-        if self.defaults_set.is_none() {
-            for (capture, slot) in [(false, &mut st.default_output), (true, &mut st.default_mic)] {
-                let def = devices::windows_default(en, capture).filter(|id| devices.iter().any(|d| d.id == *id));
-                if def.is_some() && def != *slot { *slot = def; self.save_due = true; }
-            }
-        }
         let d = DevCache {
-            backend, out: devices::pick(&devices, false, st.output_device.as_deref(), st.default_output.as_deref()),
-            mic: devices::pick(&devices, true, st.mic_device.as_deref(), st.default_mic.as_deref()),
+            backend, out: devices::pick(en, false, st.output_device.as_deref()), mic: devices::pick(en, true, st.mic_device.as_deref()),
             vad: devices::vad_present(en), mic_capture: devices::vad_capture_mic(en), inputs,
         };
         let driver = DriverStatus { backend, sonar_present, vb_present, gg_driver: crate::vad::gg_dir().is_some(), local_copy: crate::vad::has_local_copy() };
         if driver != self.driver { self.driver = driver; self.revision += 1; }
+        let devices = devices::list(en);
         if devices != self.devices { self.devices = devices; self.revision += 1; }
         self.dev = Some(d);
     }

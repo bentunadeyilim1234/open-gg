@@ -60,13 +60,6 @@ Loopback of "Sonar - Gaming", "- Media", "- Aux" returns −13.48 dB (×0.212) o
 physical Arctis return 0 dB; all Windows endpoint volumes are 100 %. Not Windows ducking (that is −13.98 dB). Source
 not found in Sonar's DB; Sonar's APO hid it by routing pre-attenuation. `audio::loopback_gain` measures it per endpoint
 at worker start (−40 dBFS 997 Hz tone for 160 ms before our output starts) and compensates.
-Music playing during that tone spoils the reading; it is then retried, and after three tries the nearer known loss
-(0 or −13.48 dB) is used without keeping it.
-
-## Hidden endpoints
-GG disables its endpoints when it quits; Windows then plays apps routed there on the default device and keeps the route.
-OpenGG does the same (`sys::show_sonar_endpoints`): all of them on quit, Chat/Media/Aux in Single EQ mode. Otherwise a
-routed app plays into an endpoint nobody reads.
 After both fixes: Flat = 0 ±0.4 dB below 5 kHz; Custom − Flat matches `ChainParams::response_db` within 0.3 dB.
 
 ## Sonar VAD driver package (for installing without GG)

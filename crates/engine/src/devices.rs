@@ -68,18 +68,14 @@ pub fn list(en: &DeviceEnumerator) -> Vec<DeviceInfo> {
     v
 }
 
-/// The Windows default device, which may be a virtual one.
-pub fn windows_default(en: &DeviceEnumerator, capture: bool) -> Option<String> {
-    en.get_default_device(if capture { Direction::Capture } else { Direction::Render }).ok()?.get_id().ok()
-}
-
-/// Saved choice if still present, else a SteelSeries headset, else `default` (the Windows default from before
-/// OpenGG replaced it), else any device.
-pub fn pick(all: &[DeviceInfo], capture: bool, saved: Option<&str>, default: Option<&str>) -> Option<String> {
-    let all = || all.iter().filter(|d| d.capture == capture);
-    let by_id = |id: Option<&str>| id.and_then(|id| all().find(|d| d.id == id));
-    by_id(saved).or_else(|| all().find(|d| d.name.contains("Arctis") || d.name.contains("SteelSeries")))
-        .or_else(|| by_id(default)).or_else(|| all().next()).map(|d| d.id.clone())
+/// Saved choice if still present, else a SteelSeries headset, else the Windows default if it is not Sonar.
+pub fn pick(en: &DeviceEnumerator, capture: bool, saved: Option<&str>) -> Option<String> {
+    let all: Vec<_> = list(en).into_iter().filter(|d| d.capture == capture).collect();
+    if let Some(s) = saved.and_then(|s| all.iter().find(|d| d.id == s)) { return Some(s.id.clone()); }
+    if let Some(d) = all.iter().find(|d| d.name.contains("Arctis") || d.name.contains("SteelSeries")) { return Some(d.id.clone()); }
+    let dir = if capture { Direction::Capture } else { Direction::Render };
+    let def = en.get_default_device(dir).ok()?.get_id().ok()?;
+    all.iter().any(|d| d.id == def).then_some(def).or_else(|| all.first().map(|d| d.id.clone()))
 }
 
 /// Id of the capture side of the Sonar microphone cable (what apps should record from).
@@ -195,22 +191,4 @@ pub fn recording(en: &DeviceEnumerator, id: &str) -> bool {
     let Ok(e) = en.get_device(id).and_then(|d| d.get_iaudiosessionmanager()).and_then(|m| m.get_audiosessionenumerator()) else { return true };
     (0..e.get_count().unwrap_or(0)).filter_map(|i| e.get_session(i).ok())
         .any(|s| s.get_process_id().is_ok_and(|p| p != me) && matches!(s.get_state(), Ok(wasapi::SessionState::Active)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    fn dev(id: &str, name: &str, capture: bool) -> DeviceInfo { DeviceInfo { id: id.into(), name: name.into(), capture } }
-
-    #[test]
-    fn picks_the_default_from_before_opengg_not_the_first_device() {
-        let mut all = vec![dev("hdmi", "Monitor", false), dev("spk", "Speakers", false), dev("cam", "Webcam", true), dev("mic", "Mic", true)];
-        assert_eq!(pick(&all, false, None, Some("spk")).as_deref(), Some("spk"));
-        assert_eq!(pick(&all, true, None, Some("mic")).as_deref(), Some("mic"));
-        assert_eq!(pick(&all, false, Some("hdmi"), Some("spk")).as_deref(), Some("hdmi"));
-        assert_eq!(pick(&all, false, Some("gone"), Some("gone")).as_deref(), Some("hdmi"));
-        all.push(dev("arctis", "Arctis Nova 5", false));
-        assert_eq!(pick(&all, false, None, Some("spk")).as_deref(), Some("arctis"));
-        assert_eq!(pick(&[], false, None, None), None);
-    }
 }

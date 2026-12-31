@@ -15,11 +15,6 @@ pub struct State {
     pub chatmix: f32,
     pub output_device: Option<String>,
     pub mic_device: Option<String>,
-    /// The Windows defaults from before OpenGG replaced them, used while nothing is chosen above.
-    #[serde(default)]
-    pub default_output: Option<String>,
-    #[serde(default)]
-    pub default_mic: Option<String>,
     pub denoiser: DenoiserKind,
     pub presets: Vec<Preset>,
     /// Sonar APO CLSIDs we detached, by endpoint id; written back on quit (and after a crash, at next start).
@@ -60,7 +55,7 @@ impl Default for State {
         Self {
             mode: Mode::Single, enabled: true, master: ChannelState::default(),
             channels: Channel::ALL.iter().map(|c| (*c, ChannelState::default())).collect(),
-            chatmix: 0.0, output_device: None, mic_device: None, default_output: None, default_mic: None, denoiser: DenoiserKind::Rnnoise, presets: Vec::new(), apo_backup: BTreeMap::new(), settings: AppSettings::default(), mic_led: None, inactive_minutes: None,
+            chatmix: 0.0, output_device: None, mic_device: None, denoiser: DenoiserKind::Rnnoise, presets: Vec::new(), apo_backup: BTreeMap::new(), settings: AppSettings::default(), mic_led: None, inactive_minutes: None,
         }
     }
 }

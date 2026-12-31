@@ -82,12 +82,10 @@ struct Source { gain: f32, idx: usize, nch: usize, cap: AudioCaptureClient, _cli
 /// output starts (so nobody hears it), reads it back, and returns the factor that restores unity.
 /// Measured in the layout the source is captured in: Windows' downmix of a 7.1 loopback to stereo is what
 /// attenuates it, so a stereo reading would over-boost the 7.1 Game capture.
-/// Other sound on the endpoint spoils the reading: after three tries this picks the nearer known loss.
-/// The flag says whether the factor was measured cleanly and may be kept.
-fn loopback_gain(dev: &Device, nch: usize) -> (f32, bool) {
+fn loopback_gain(dev: &Device, nch: usize) -> f32 {
     const F: f64 = 997.0;
     const AMP: f64 = 0.01; // -40 dBFS
-    let run = || -> Result<(f64, f64), WasapiError> {
+    let run = || -> Result<f32, WasapiError> {
         let mut cap = dev.get_iaudioclient()?;
         cap.initialize_client(&fmt(nch), Direction::Capture, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }, None)?;
         let cc = cap.get_audiocaptureclient()?;
@@ -96,14 +94,14 @@ fn loopback_gain(dev: &Device, nch: usize) -> (f32, bool) {
         let rc = out.get_audiorenderclient()?;
         cap.start_stream()?;
         out.start_stream()?;
-        let (mut n, mut q, t0) = (0usize, VecDeque::new(), Instant::now());
-        while t0.elapsed() < Duration::from_millis(160) {
+        let (mut n, mut q, t0) = (0usize, VecDeque::new(), std::time::Instant::now());
+        while t0.elapsed() < std::time::Duration::from_millis(160) {
             let free = out.get_available_space_in_frames()? as usize;
             let tone: Vec<f32> = (0..free).flat_map(|i| { let v = ((n + i) as f64 * 2.0 * std::f64::consts::PI * F / RATE as f64).sin() * AMP; [v as f32; 2] }).collect();
             n += free;
             if free > 0 { rc.write_to_device(bytes(&tone), None)?; }
             cc.read_from_device_to_deque(&mut q)?;
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
         out.stop_stream()?;
         cap.stop_stream()?;
@@ -111,37 +109,19 @@ fn loopback_gain(dev: &Device, nch: usize) -> (f32, bool) {
         floats(&q.into_iter().collect::<Vec<u8>>(), &mut f);
         let left: Vec<f64> = f.iter().step_by(nch).map(|x| *x as f64).collect();
         let tail = &left[left.len() / 3..]; // skip the start-up ramp
-        // The bins next to the tone hold only other sound.
-        let other = [-100.0, -50.0, 50.0, 100.0].map(|d| goertzel(tail, (F + d) / RATE as f64)).into_iter().fold(0.0, f64::max);
-        Ok((goertzel(tail, F / RATE as f64) / AMP, other / AMP))
+        let level = goertzel(tail, F / RATE as f64) / AMP;
+        // Outside -24..+6 dB the reading is not our tone (silence, or an app playing loudly at 997 Hz).
+        Ok(if (0.063..=2.0).contains(&level) { (1.0 / level) as f32 } else { 1.0 })
     };
-    let mut readings = Vec::new();
-    for _ in 0..3 {
-        let Ok(r) = run() else { return (1.0, false) };
-        readings.push(r);
-        let g = gain_from(&readings);
-        if g.1 { return g; }
-    }
-    gain_from(&readings)
+    run().unwrap_or(1.0)
 }
 
-/// The correction for `(tone level, other sound)` readings, both relative to the tone played, and whether the
-/// last one was clean.
-fn gain_from(readings: &[(f64, f64)]) -> (f32, bool) {
-    const VAD_LOSS: f64 = 0.212; // -13.48 dB, docs/re-notes.md
-    let real = |l: f64| (0.063..=2.0).contains(&l); // outside -24..+6 dB it is not our tone
-    if let Some(&(l, other)) = readings.last() { if real(l) && other < l * 0.05 { return ((1.0 / l) as f32, true); } }
-    let best = readings.iter().filter(|r| real(r.0)).min_by(|a, b| (a.1 / a.0).total_cmp(&(b.1 / b.0)));
-    (if best.is_some_and(|r| r.0 < VAD_LOSS.sqrt()) { (1.0 / VAD_LOSS) as f32 } else { 1.0 }, false)
-}
-
-/// Amplitude of the component at `f_norm` cycles/sample (Hann window, so the tone does not leak into its neighbors).
+/// Amplitude of the component at `f_norm` cycles/sample.
 fn goertzel(x: &[f64], f_norm: f64) -> f64 {
     if x.is_empty() { return 0.0; }
     let c = 2.0 * (2.0 * std::f64::consts::PI * f_norm).cos();
     let (mut s1, mut s2) = (0.0, 0.0);
-    let w = 2.0 * std::f64::consts::PI / x.len() as f64;
-    for (i, v) in x.iter().enumerate() { let s0 = v * (1.0 - (w * i as f64).cos()) + c * s1 - s2; s2 = s1; s1 = s0; }
+    for v in x { let s0 = v + c * s1 - s2; s2 = s1; s1 = s0; }
     (s1 * s1 + s2 * s2 - c * s1 * s2).max(0.0).sqrt() * 2.0 / x.len() as f64
 }
 
@@ -175,7 +155,7 @@ pub fn run(shared: Arc<Shared>, output: String, channels: Vec<Channel>, stop: Ar
         let sonar = dev.get_friendlyname().is_ok_and(|n| n.contains("Sonar"));
         // Game is always captured as 7.1 so switching virtual surround never reopens the stream.
         let nch = if ch == Channel::Game { 8 } else { 2 };
-        let gain = if !sonar { 1.0 } else { cached.unwrap_or_else(|| { let (g, clean) = loopback_gain(&dev, nch); if clean { shared.calibration.lock().unwrap().insert(id, g); } g }) };
+        let gain = if !sonar { 1.0 } else { cached.unwrap_or_else(|| { let g = loopback_gain(&dev, nch); shared.calibration.lock().unwrap().insert(id, g); g }) };
         let mut c = dev.get_iaudioclient().map_err(e)?;
         c.initialize_client(&fmt(nch), Direction::Capture, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 1_000_000 }, None).map_err(e)?;
         let cap = c.get_audiocaptureclient().map_err(e)?;
@@ -267,34 +247,4 @@ pub fn run(shared: Arc<Shared>, output: String, channels: Vec<Channel>, stop: Ar
     }
     out_client.stop_stream().map_err(e)?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    /// What `loopback_gain` reads when the tone returns at `loss` next to white noise of peak `noise`.
-    fn reading(loss: f64, noise: f64, seed: &mut u32) -> (f64, f64) {
-        let x: Vec<f64> = (0..5120).map(|i| {
-            *seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            loss * 0.01 * (i as f64 * 2.0 * std::f64::consts::PI * 997.0 / RATE as f64).sin() + ((*seed >> 8) as f64 / 8_388_608.0 - 1.0) * noise
-        }).collect();
-        let at = |f: f64| goertzel(&x, f / RATE as f64) / 0.01;
-        (at(997.0), [897.0, 947.0, 1047.0, 1097.0].map(at).into_iter().fold(0.0, f64::max))
-    }
-
-    #[test]
-    fn calibration_measures_when_quiet_and_never_keeps_a_spoiled_reading() {
-        let mut seed = 1;
-        for loss in [1.0, 0.5, 0.212] {
-            let (g, clean) = gain_from(&[reading(loss, 0.0, &mut seed)]);
-            assert!(clean && (g as f64 * loss - 1.0).abs() < 0.01, "{loss}: {g} {clean}");
-        }
-        for _ in 0..50 {
-            let r: Vec<_> = (0..3).map(|_| reading(0.212, 0.05, &mut seed)).collect();
-            let (g, clean) = gain_from(&r);
-            // Loud sound around the tone: either a reading that is right anyway, or a known value that is not kept.
-            assert!(if clean { (g * 0.212 - 1.0).abs() < 0.12 } else { g == 1.0 || (g * 0.212 - 1.0).abs() < 1e-3 }, "{g} {clean}");
-        }
-        assert_eq!(gain_from(&[(0.0, 0.0); 3]), (1.0, false)); // silence
-    }
 }
