@@ -31,10 +31,10 @@ pub const DARK: Palette = Palette {
 };
 pub const LIGHT: Palette = Palette {
     dark: false,
-    bg: rgb(0xf2f4f7), sidebar: rgb(0xe8ebf0), panel: rgb(0xffffff), panel2: rgb(0xeceef2), well: rgb(0xe3e7ed), line: rgb(0xd3d8e0),
-    text: rgb(0x1d2330), dim: rgb(0x687284), accent: rgb(0x4f5bea), warn: rgb(0xc27c00), danger: rgb(0xd93c3c), ok: rgb(0x0f9e84),
-    channels: [rgb(0x0fa58a), rgb(0x1c86d9), rgb(0xe0367f), rgb(0x7d44e6), rgb(0xe68a16)],
-    bands: SONAR_BANDS,
+    bg: rgb(0xe8efed), sidebar: rgb(0xe8efed), panel: rgb(0xffffff), panel2: rgb(0xf1f5f4), well: rgb(0xcfdbd7), line: rgb(0xcfdbd7),
+    text: rgb(0x14211e), dim: rgb(0x4d5e59), accent: rgb(0x0b5d52), warn: rgb(0x7a4a00), danger: rgb(0xb3261e), ok: rgb(0x0d6b3e),
+    channels: [rgb(0x0b7a68), rgb(0x1765b0), rgb(0xb32a6b), rgb(0x6b3fc4), rgb(0xa65300)],
+    bands: [rgb(0x6b3fc4), rgb(0xa65300), rgb(0x1765b0), rgb(0x3d7a00), rgb(0xb32a6b), rgb(0x0b7a68), rgb(0x00738a), rgb(0x8a5a00), rgb(0xb3261e), rgb(0xa23b00)],
 };
 pub const MOCHA: Palette = Palette {
     dark: true,
@@ -116,9 +116,12 @@ pub fn ensure_example() {
 }
 
 /// Text color on an accent fill: dark on pastel accents (Catppuccin), white otherwise.
-pub fn on_accent(p: Palette) -> Color32 {
-    let [r, g, b, _] = p.accent.to_array();
-    if 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 > 150.0 { p.bg } else { Color32::WHITE }
+pub fn on_accent(p: Palette) -> Color32 { on_fill(p.accent) }
+
+/// Readable text or icon color on a solid `fill`.
+pub fn on_fill(fill: Color32) -> Color32 {
+    let [r, g, b, _] = fill.to_array();
+    if 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32 > 140.0 { rgb(0x14211e) } else { Color32::WHITE }
 }
 
 pub fn channel(c: Channel) -> Color32 {
@@ -141,11 +144,17 @@ pub fn fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        s.spacing.button_padding = egui::vec2(12.0, 6.0);
-        s.spacing.interact_size.y = 26.0;
-        s.spacing.slider_width = 180.0;
+        s.spacing.button_padding = egui::vec2(16.0, 7.0);
+        s.spacing.interact_size.y = 32.0;
+        s.spacing.combo_width = 180.0;
+        for (style, size) in [(egui::TextStyle::Body, 14.0), (egui::TextStyle::Button, 14.0), (egui::TextStyle::Small, 12.5)] {
+            s.text_styles.insert(style, egui::FontId::proportional(size));
+        }
     });
 }
+
+/// A light tint of `c` over a card: selected rows, secondary buttons.
+pub fn soft(c: Color32) -> Color32 { pal().panel.lerp_to_gamma(c, 0.17) }
 
 pub fn apply(ctx: &egui::Context, p: Palette) {
     CUR.with(|c| c.set(p));
@@ -153,7 +162,7 @@ pub fn apply(ctx: &egui::Context, p: Palette) {
     v.panel_fill = p.bg;
     v.window_fill = p.panel;
     v.extreme_bg_color = p.well;
-    v.faint_bg_color = p.panel;
+    v.faint_bg_color = p.panel2;
     // No override_text_color: it would also paint selected labels, unreadable on pastel accents.
     v.override_text_color = None;
     v.hyperlink_color = p.accent;
@@ -161,10 +170,10 @@ pub fn apply(ctx: &egui::Context, p: Palette) {
     v.error_fg_color = p.danger;
     v.selection.bg_fill = p.accent;
     v.selection.stroke = Stroke::new(1.0, on_accent(p));
-    for (w, fill) in [(&mut v.widgets.inactive, p.panel2), (&mut v.widgets.hovered, p.line), (&mut v.widgets.active, p.accent), (&mut v.widgets.open, p.line)] {
+    for (w, fill) in [(&mut v.widgets.inactive, p.panel2), (&mut v.widgets.hovered, p.panel2.lerp_to_gamma(p.line, 0.6)), (&mut v.widgets.active, p.accent), (&mut v.widgets.open, p.line)] {
         w.bg_fill = fill; w.weak_bg_fill = fill;
-        w.corner_radius = CornerRadius::same(6);
-        w.bg_stroke = Stroke::NONE;
+        w.corner_radius = CornerRadius::same(16);
+        w.bg_stroke = Stroke::new(1.0, p.line);
     }
     v.widgets.inactive.fg_stroke.color = p.text;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.line);

@@ -1,5 +1,5 @@
 //! Settings → Hotkeys: one row per action with a key-capture button, plus activation sounds.
-use crate::theme::{pal, semi};
+use crate::theme::{bold, pal, semi};
 use crate::widgets::*;
 use crate::App;
 use egui::{Key, RichText, Ui};
@@ -63,51 +63,63 @@ fn capture(app: &mut App, ui: &mut Ui, a: Action) {
 pub fn show(app: &mut App, ui: &mut Ui) {
     if let Some(a) = app.capturing { capture(app, ui, a); }
     let binds = app.snap.settings.bindings.clone();
-    let on = app.snap.settings.hotkeys;
-    for a in Action::ALL {
-        let b = binds.iter().find(|b| b.action == a && b.vk != 0);
-        let dup = b.is_some_and(|b| binds.iter().filter(|o| o.vk == b.vk && o.mods == b.mods).count() > 1);
-        let failed = on && b.is_some() && app.snap.hotkey_failed.contains(&a);
+    let mut on = app.snap.settings.hotkeys;
+    card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(action_label(a)).color(pal().dim));
+            ui.label(RichText::new(t("Global hotkeys")).font(bold(15.0)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let listening = app.capturing == Some(a);
-                let text = if listening { t("Press a key…").into() } else { b.map_or_else(|| t("Not set").into(), |b| hotkey::label(b.mods, b.vk)) };
-                let btn = ui.add_enabled(on, egui::Button::new(RichText::new(text).font(semi(12.5))).selected(listening))
-                    .on_hover_text(t("Click, then press the new keys. Esc cancels, Backspace clears."));
-                if btn.clicked() { app.capturing = if listening { None } else { Some(a) }; }
+                if switch(ui, &mut on).changed() { app.set_settings(|s| s.hotkeys = on); }
             });
         });
-        if dup { ui.label(RichText::new(t("Same keys as another action")).small().color(pal().warn)); }
-        if failed { ui.label(RichText::new(t("Another app already uses these keys")).small().color(pal().danger)); }
-    }
-    ui.add_space(10.0);
+        ui.add(egui::Label::new(RichText::new(t("Click, then press the new keys. Esc cancels, Backspace clears.")).small().color(pal().dim)).wrap());
+        for a in Action::ALL {
+            let b = binds.iter().find(|b| b.action == a && b.vk != 0);
+            let dup = b.is_some_and(|b| binds.iter().filter(|o| o.vk == b.vk && o.mods == b.mods).count() > 1);
+            let failed = on && b.is_some() && app.snap.hotkey_failed.contains(&a);
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(action_label(a));
+                    if dup { ui.label(RichText::new(t("Same keys as another action")).small().color(pal().warn)); }
+                    if failed { ui.label(RichText::new(t("Another app already uses these keys")).small().color(pal().danger)); }
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let listening = app.capturing == Some(a);
+                    let text = if listening { t("Press a key…").into() } else { b.map_or_else(|| t("Not set").into(), |b| hotkey::label(b.mods, b.vk)) };
+                    let mut btn = egui::Button::new(RichText::new(text).font(semi(13.0))).selected(listening).min_size(egui::vec2(130.0, 30.0));
+                    if failed { btn = btn.stroke(egui::Stroke::new(1.5, pal().danger)); }
+                    if ui.add_enabled(on, btn).clicked() { app.capturing = if listening { None } else { Some(a) }; }
+                });
+            });
+        }
+    });
+    ui.add_space(12.0);
     let s = app.snap.settings.clone();
     let mut snd = s.sounds;
-    ui.horizontal(|ui| {
-        if switch(ui, &mut snd).changed() { app.set_settings(|x| x.sounds = snd); }
-        ui.label(RichText::new(t("Activation sounds")).font(semi(13.5)));
-    });
-    if !s.sounds { return; }
-    for (label, on_ev, cur) in [(t("Turned on"), true, s.sound_on), (t("Turned off"), false, s.sound_off)] {
+    card(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(label).color(pal().dim));
-            for (i, name) in SOUNDS.iter().enumerate() {
-                if ui.selectable_label(cur == i as u8, t(name)).clicked() {
+            if switch(ui, &mut snd).changed() { app.set_settings(|x| x.sounds = snd); }
+            ui.label(RichText::new(t("Activation sounds")).font(bold(15.0)));
+        });
+        if !s.sounds { return; }
+        let names: Vec<_> = SOUNDS.iter().map(|n| t(n)).collect();
+        for (label, on_ev, cur) in [(t("Turned on"), true, s.sound_on), (t("Turned off"), false, s.sound_off)] {
+            ui.horizontal(|ui| {
+                ui.add_sized(egui::vec2(90.0, 30.0), egui::Label::new(RichText::new(label).color(pal().dim)));
+                if let Some(i) = segmented(ui, &names, Some(cur as usize)) {
                     app.set_settings(|x| if on_ev { x.sound_on = i as u8 } else { x.sound_off = i as u8 });
                     app.send(Request::PreviewSound { sound: i as u8, on: on_ev, volume: s.sound_volume });
                 }
-            }
-        });
-    }
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(t("Volume")).color(pal().dim));
-        for (i, name) in [t("Quiet"), t("Normal"), t("Loud")].into_iter().enumerate() {
-            if ui.selectable_label(s.sound_volume == i as u8, name).clicked() {
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.add_sized(egui::vec2(90.0, 30.0), egui::Label::new(RichText::new(t("Volume")).color(pal().dim)));
+            if let Some(i) = segmented(ui, &[t("Quiet"), t("Normal"), t("Loud")], Some(s.sound_volume as usize)) {
                 app.set_settings(|x| x.sound_volume = i as u8);
                 app.send(Request::PreviewSound { sound: s.sound_on, on: true, volume: i as u8 });
             }
-        }
+        });
     });
 }
 

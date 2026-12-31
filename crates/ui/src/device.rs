@@ -2,7 +2,7 @@
 use crate::theme::{bold, pal, semi};
 use crate::widgets::*;
 use crate::App;
-use egui::{vec2, RichText, Slider, Ui};
+use egui::{vec2, RichText, Ui};
 use ogg_core::i18n::t;
 use ogg_core::ipc::{HeadsetCmd, Request};
 
@@ -48,82 +48,89 @@ pub fn audio_devices(app: &mut App, ui: &mut Ui) {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
-    ui.label(RichText::new(t("Headset")).font(bold(22.0)));
-    ui.add_space(10.0);
+    crate::page_header(app, ui, &t("Headset"), &t("Changes show at once; the spinner turns off when the headset confirms."), |_, _| {});
     match app.snap.headset.clone() {
         None => { card(ui, |ui| { ui.label(RichText::new(t("No supported SteelSeries headset found.")).color(pal().dim)); }); }
         Some(h) => {
-            card(ui, |ui| {
-                ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                card_w(ui, 210.0, |ui| ui.vertical_centered(|ui| {
+                    ui.set_min_height(300.0);
+                    ui.add_space(14.0);
                     let s = h.status;
-                    battery_ring(ui, s.filter(|s| s.connected).map(|s| s.battery), s.is_some_and(|s| s.charging), 96.0);
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(&h.product).font(bold(20.0)));
-                        ui.horizontal(|ui| {
-                            match s {
-                                Some(s) if s.connected => {
-                                    chip(ui, &t("Connected"), pal().ok);
-                                    if s.charging { chip(ui, &t("Charging"), pal().warn); }
-                                    if s.battery <= 15 && !s.charging { chip(ui, &t("Battery low"), pal().danger); }
-                                }
-                                _ => { chip(ui, &t("Off or out of range"), pal().dim); }
-                            }
-                        });
-                    });
-                });
+                    battery_ring(ui, s.filter(|s| s.connected).map(|s| s.battery), s.is_some_and(|s| s.charging), 150.0);
+                    ui.add_space(8.0);
+                    ui.label(RichText::new(h.product.replace("SteelSeries ", "")).font(bold(17.0)));
+                    match s {
+                        Some(s) if s.connected => {
+                            chip(ui, &t("Connected"), pal().ok);
+                            if s.charging { chip(ui, &t("Charging"), pal().warn); }
+                            if s.battery <= 15 && !s.charging { chip(ui, &t("Battery low"), pal().danger); }
+                        }
+                        _ => { chip(ui, &t("Off or out of range"), pal().dim); }
+                    }
+                }));
+                if let Some(st) = h.settings { headset_settings(app, ui, &h, st); }
             });
-            if let Some(st) = h.settings {
-                ui.add_space(12.0);
-                card(ui, |ui| {
-                    header(ui, &t("Headset settings"), Some(&t("Changes show at once; the spinner turns off when the headset confirms.")));
-                    egui::Grid::new("hs").num_columns(3).spacing(vec2(24.0, 14.0)).show(ui, |ui| {
-                        let mut v = pending(app, "sidetone", st.sidetone as i32);
-                        ui.label(RichText::new(t("Sidetone")).font(semi(13.5)));
-                        if ui.add(Slider::new(&mut v, 0..=10)).changed() { set(app, "sidetone", v, HeadsetCmd::Sidetone(v as u8)); }
-                        spinner(app, ui, "sidetone");
-                        ui.end_row();
-                        let mut v = pending(app, "mic", st.mic_volume as i32);
-                        ui.label(RichText::new(t("Microphone level")).font(semi(13.5)));
-                        if ui.add(Slider::new(&mut v, 0..=15)).changed() { set(app, "mic", v, HeadsetCmd::MicVolume(v as u8)); }
-                        spinner(app, ui, "mic");
-                        ui.end_row();
-                        let mut l = pending(app, "limiter", st.volume_limiter as i32) != 0;
-                        ui.label(RichText::new(t("Volume limiter")).font(semi(13.5)));
-                        if switch(ui, &mut l).changed() { set(app, "limiter", l as i32, HeadsetCmd::VolumeLimiter(l)); }
-                        spinner(app, ui, "limiter");
-                        ui.end_row();
-                        let cur = pending(app, "led", h.mic_led.map_or(-1, |v| v as i32));
-                        ui.label(RichText::new(t("Mute light")).font(semi(13.5))).on_hover_text(t("The light on the microphone that shows while it is muted."));
-                        ui.horizontal(|ui| {
-                            for (v, l) in [(0, t("Off")), (1, t("Low")), (4, t("Medium")), (10, t("High"))] {
-                                if ui.selectable_label(cur == v, l).clicked() { set(app, "led", v, HeadsetCmd::MicLed(v as u8)); }
-                            }
-                        });
-                        spinner(app, ui, "led");
-                        ui.end_row();
-                        let cur = pending(app, "idle", h.inactive_minutes.map_or(-1, |v| v as i32));
-                        ui.label(RichText::new(t("Turn off when idle")).font(semi(13.5)));
-                        ui.horizontal(|ui| {
-                            for (m, l) in [(0, t("Never")), (10, "10 min".into()), (30, "30 min".into()), (60, "60 min".into())] {
-                                if ui.selectable_label(cur == m, l).clicked() { set(app, "idle", m, HeadsetCmd::InactiveMinutes(m as u8)); }
-                            }
-                        });
-                        spinner(app, ui, "idle");
-                        ui.end_row();
-                    });
-                });
-            }
         }
     }
     ui.add_space(12.0);
     card(ui, |ui| {
-        header(ui, &t("Audio devices"), Some(&t("Where OpenGG plays the mix and which microphone it cleans up.")));
         audio_devices(app, ui);
+        ui.label(RichText::new(t("Where OpenGG plays the mix and which microphone it cleans up.")).small().color(pal().dim));
         if app.snap.audio_gaps > 0 {
-            ui.add_space(8.0);
             ui.label(RichText::new(t("Audio gaps since OpenGG started: %{n}").replace("%{n}", &app.snap.audio_gaps.to_string())).small().color(pal().dim));
         }
+    });
+}
+
+fn minutes(n: u8) -> std::borrow::Cow<'static, str> { t("%{n} min").replace("%{n}", &n.to_string()).into() }
+
+/// Name and hint on the left, control and confirmation spinner on the right.
+fn setting(app: &mut App, ui: &mut Ui, key: &str, label: &str, hint: &str, control: impl FnOnce(&mut App, &mut Ui)) {
+    ui.separator();
+    ui.horizontal(|ui| {
+        ui.set_min_height(44.0);
+        ui.vertical(|ui| {
+            ui.set_width(170.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.label(RichText::new(label).font(semi(13.5)));
+            if !hint.is_empty() { ui.add(egui::Label::new(RichText::new(hint).small().color(pal().dim)).wrap()); }
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            control(app, ui);
+            spinner(app, ui, key);
+        });
+    });
+}
+
+fn headset_settings(app: &mut App, ui: &mut Ui, h: &ogg_core::ipc::Headset, st: ogg_core::ipc::HeadsetSettings) {
+    card(ui, |ui| {
+        header(ui, &t("Headset settings"), None);
+        let level = |app: &mut App, ui: &mut Ui, key: &'static str, real: u8, max: u8, label: &str, cmd: fn(u8) -> HeadsetCmd| {
+            let mut v = pending(app, key, real as i32) as f64;
+            // Right-to-left layout: the value first, then the slider.
+            ui.add_sized(vec2(48.0, 28.0), egui::Label::new(RichText::new(format!("{v:.0} / {max}")).font(bold(13.0))));
+            let w = (ui.available_width() - 24.0).max(80.0);
+            if slider(ui, &mut v, 0.0..=max as f64, 1.0, w, pal().accent, label).changed() { set(app, key, v as i32, cmd(v as u8)); }
+        };
+        setting(app, ui, "sidetone", &t("Sidetone"), &t("How much of your own voice you hear"), |app, ui| level(app, ui, "sidetone", st.sidetone, 10, &t("Sidetone"), HeadsetCmd::Sidetone));
+        setting(app, ui, "mic", &t("Microphone level"), "", |app, ui| level(app, ui, "mic", st.mic_volume, 15, &t("Microphone level"), HeadsetCmd::MicVolume));
+        setting(app, ui, "limiter", &t("Volume limiter"), "", |app, ui| {
+            let mut l = pending(app, "limiter", st.volume_limiter as i32) != 0;
+            if switch(ui, &mut l).changed() { set(app, "limiter", l as i32, HeadsetCmd::VolumeLimiter(l)); }
+        });
+        let led = h.mic_led.map_or(-1, |v| v as i32);
+        setting(app, ui, "led", &t("Mute light"), &t("The light on the microphone that shows while it is muted."), |app, ui| {
+            let values = [0, 1, 4, 10];
+            let cur = pending(app, "led", led);
+            if let Some(i) = segmented(ui, &[t("Off"), t("Low"), t("Medium"), t("High")], values.iter().position(|v| *v == cur)) { set(app, "led", values[i], HeadsetCmd::MicLed(values[i] as u8)); }
+        });
+        let idle = h.inactive_minutes.map_or(-1, |v| v as i32);
+        setting(app, ui, "idle", &t("Turn off when idle"), "", |app, ui| {
+            let values = [0, 10, 30, 60];
+            let cur = pending(app, "idle", idle);
+            if let Some(i) = segmented(ui, &[t("Never"), minutes(10), minutes(30), minutes(60)], values.iter().position(|v| *v == cur)) { set(app, "idle", values[i], HeadsetCmd::InactiveMinutes(values[i] as u8)); }
+        });
     });
 }
