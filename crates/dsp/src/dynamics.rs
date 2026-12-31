@@ -26,8 +26,9 @@ impl Gate {
             let env_db = lin_to_db(self.env);
             let thr = if self.auto {
                 // Floor follows quiet parts quickly, rises slowly (~3 dB/s), so speech never becomes the floor.
-                self.floor_db = if env_db < self.floor_db { env_db } else { self.floor_db + 3.0 / crate::SAMPLE_RATE };
-                self.floor_db.max(-90.0) + 12.0
+                // Digital silence (a muted mic) is no noise floor: following it down would hold the gate open for a minute.
+                self.floor_db = if env_db < self.floor_db { env_db.max(-70.0) } else { self.floor_db + 3.0 / crate::SAMPLE_RATE };
+                self.floor_db + 12.0
             } else { self.threshold_db };
             let open = env_db > thr;
             if open { self.hold = self.hold_len; } else if self.hold > 0 { self.hold -= 1; }
@@ -114,6 +115,16 @@ mod tests {
         assert!(peak(&quiet[40_000..]) < 1e-5);
         let mut loud = sine(0.5, 48_000); g.process(&mut loud, 1);
         assert!(peak(&loud[24_000..]) > 0.49);
+    }
+    #[test]
+    fn auto_gate_closes_again_soon_after_digital_silence() {
+        let mut g = Gate::new(-60.0, true);
+        let mut seed = 1u32;
+        let mut noise = || -> Vec<f32> { (0..48_000).map(|_| { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); ((seed >> 8) as f32 / 16_777_216.0 - 0.5) * 0.01 }).collect() };
+        g.process(&mut vec![0.0; 96_000], 1);
+        for _ in 0..8 { g.process(&mut noise(), 1); }
+        let mut b = noise(); g.process(&mut b, 1);
+        assert!(peak(&b) < 1e-4, "{}", peak(&b));
     }
     #[test]
     fn limiter_caps_peaks() {

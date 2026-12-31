@@ -9,6 +9,7 @@ use ogg_dsp::surround::Surround;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use wasapi::*;
 
 pub const RATE: usize = 48_000;
@@ -35,6 +36,7 @@ pub struct Shared {
     pub params: Mutex<(u64, MixParams)>,
     /// Peak since last read, as f32 bits (positive floats order like u32): master, game, chat, media, aux, mic.
     pub meters: [AtomicU32; 6],
+    /// Audible gaps: samples dropped, or silence inserted inside a playing stream (clock drift, overload).
     pub xruns: AtomicU32,
     /// Loopback gain correction per VAD endpoint id, measured once per engine run.
     pub calibration: Mutex<std::collections::HashMap<String, f32>>,
@@ -73,7 +75,7 @@ pub fn floats(b: &[u8], out: &mut VecDeque<f32>) {
     out.extend(b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])));
 }
 
-struct Source { gain: f32, idx: usize, nch: usize, cap: AudioCaptureClient, _client: AudioClient, queue: VecDeque<f32>, primed: bool, surround: Option<([(f32, f32); 8], Surround)> }
+struct Source { gain: f32, idx: usize, nch: usize, cap: AudioCaptureClient, _client: AudioClient, queue: VecDeque<f32>, primed: bool, starved: Option<Instant>, surround: Option<([(f32, f32); 8], Surround)> }
 
 /// The Sonar VAD hands some endpoints back to loopback attenuated (measured -13.5 dB on Game/Media/Aux,
 /// 0 dB on Chat; Sonar's APO hid this). Plays a quiet 997 Hz tone into `dev` for ~150 ms before our
@@ -160,7 +162,7 @@ pub fn run(shared: Arc<Shared>, output: String, channels: Vec<Channel>, stop: Ar
         c.start_stream().map_err(e)?;
         let p0 = shared.params.lock().unwrap().1;
         let surround = (nch == 8).then(|| (p0.chains[index(ch)].speakers, Surround::new(p0.chains[index(ch)].speakers)));
-        sources.push(Source { gain, idx: index(ch), nch, cap, _client: c, queue: VecDeque::with_capacity(RATE * nch), primed: false, surround });
+        sources.push(Source { gain, idx: index(ch), nch, cap, _client: c, queue: VecDeque::with_capacity(RATE * nch), primed: false, starved: None, surround });
     }
 
     let mut chains: [RenderChain; 4] = std::array::from_fn(|_| RenderChain::new(ChainParams::default()));
@@ -197,7 +199,11 @@ pub fn run(shared: Arc<Shared>, output: String, channels: Vec<Channel>, stop: Ar
             }
             let frames = s.queue.len() / s.nch;
             if frames > MAX_QUEUE { s.queue.drain(..(frames - TARGET) * s.nch); shared.xruns.fetch_add(1, Ordering::Relaxed); }
-            if !s.primed && frames >= TARGET { s.primed = true; }
+            if !s.primed && frames >= TARGET {
+                s.primed = true;
+                // Back within 100 ms: a gap inside a playing stream. Longer: the app had simply stopped.
+                if s.starved.take().is_some_and(|t| t.elapsed() < Duration::from_millis(100)) { shared.xruns.fetch_add(1, Ordering::Relaxed); }
+            }
         }
 
         let n = out_client.get_available_space_in_frames().map_err(e)? as usize;
@@ -206,7 +212,7 @@ pub fn run(shared: Arc<Shared>, output: String, channels: Vec<Channel>, stop: Ar
         mix.fill(0.0);
         for s in &mut sources {
             let have = if s.primed { (s.queue.len() / s.nch).min(n) } else { 0 };
-            if s.primed && have < n { s.primed = false; shared.xruns.fetch_add(1, Ordering::Relaxed); }
+            if s.primed && have < n { s.primed = false; s.starved = Some(Instant::now()); }
             let buf = &mut tmp2[..n * 2];
             if s.nch == 8 {
                 let t = &mut tmp[..n * 8];

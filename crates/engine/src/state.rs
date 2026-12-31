@@ -3,7 +3,8 @@ use ogg_core::ipc::{AppSettings, ChannelState, DenoiserKind, Mode, PresetSummary
 use ogg_core::{Channel, Preset, PresetData};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
 pub struct State {
@@ -28,19 +29,15 @@ pub struct State {
     pub inactive_minutes: Option<u8>,
 }
 
-/// Reads GG's Sonar database (a temporary copy: Sonar may hold the file open).
+/// Reads GG's Sonar database.
 pub fn read_sonar() -> Result<ogg_core::sonar_db::SonarImport, String> {
     let path = ogg_core::sonar_db::default_path();
     if !path.exists() { return Err("SteelSeries Sonar database not found".into()); }
-    let tmp = std::env::temp_dir().join("open-gg-sonar-import.db");
-    std::fs::copy(&path, &tmp).map_err(|e| e.to_string())?;
-    let imp = ogg_core::sonar_db::import(&tmp).map_err(|e| e.to_string());
-    let _ = std::fs::remove_file(&tmp);
-    imp
+    ogg_core::sonar_db::import_copy(&path)
 }
 
 /// Keeps the previous save as `state.json.bak` and one copy per day in `backups/` (last 7), so a bad edit is recoverable.
-fn backup(dir: &std::path::Path, cur: &std::path::Path) {
+fn backup(dir: &Path, cur: &Path) {
     if !cur.exists() { return; }
     let _ = std::fs::copy(cur, dir.join("state.json.bak"));
     let b = dir.join("backups");
@@ -68,9 +65,19 @@ pub fn dir() -> PathBuf {
 }
 
 impl State {
-    pub fn load() -> Self {
-        let p = dir().join("state.json");
-        let mut s: State = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| {
+    pub fn load() -> Self { Self::load_from(&dir()) }
+
+    fn load_from(d: &Path) -> Self {
+        let read = |p: &Path| -> std::io::Result<State> { Ok(serde_json::from_slice(&std::fs::read(p)?)?) };
+        let p = d.join("state.json");
+        let mut s = read(&p).ok().or_else(|| {
+            // Unreadable: set it aside, so the next save cannot replace a good backup with it, and use the newest backup.
+            let _ = std::fs::rename(&p, d.join("state.json.broken"));
+            let mut old: Vec<_> = std::fs::read_dir(d.join("backups")).into_iter().flatten().filter_map(|e| e.ok().map(|e| e.path())).collect();
+            old.sort();
+            old.push(d.join("state.json.bak"));
+            old.iter().rev().find_map(|p| read(p).ok())
+        }).unwrap_or_else(|| {
             let mut s = State::default();
             let _ = s.import_sonar(); // first run: start from what the user had in Sonar
             s
@@ -86,24 +93,26 @@ impl State {
         let _ = std::fs::create_dir_all(&d);
         let tmp = d.join("state.json.tmp");
         let cur = d.join("state.json");
-        if std::fs::write(&tmp, serde_json::to_vec(self).unwrap()).is_ok() {
+        // Flushed before the rename: after a power cut the new name must not point at an empty file.
+        let write = || { let mut f = std::fs::File::create(&tmp)?; f.write_all(&serde_json::to_vec(self).unwrap())?; f.sync_all() };
+        if write().is_ok() {
             backup(&d, &cur);
             let _ = std::fs::rename(&tmp, &cur);
         }
     }
 
     /// Imports every Sonar preset not already present (by id) and adopts Sonar's selection for unset channels.
+    /// Returns how many presets could not be read.
     pub fn import_sonar(&mut self) -> Result<usize, String> {
         let imp = read_sonar()?;
-        let mut added = 0;
         for p in imp.presets {
-            if !self.presets.iter().any(|q| q.id == p.id) { self.presets.push(p); added += 1; }
+            if !self.presets.iter().any(|q| q.id == p.id) { self.presets.push(p); }
         }
         for (ch, id) in imp.selected {
             let st = self.channels.entry(ch).or_default();
             if st.preset_id.is_none() { st.preset_id = Some(id); }
         }
-        Ok(added)
+        Ok(imp.skipped.len())
     }
 
     /// Every channel has a valid selected preset (a flat one is created if needed).
@@ -136,5 +145,30 @@ impl State {
     /// Render channels that carry audio in the current mode.
     pub fn active_render(&self) -> &'static [Channel] {
         match self.mode { Mode::Single => &[Channel::Game], Mode::Multi => &Channel::RENDER }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_unreadable_state_falls_back_to_the_newest_backup() {
+        let d = std::env::temp_dir().join(format!("opengg-state-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("backups")).unwrap();
+        let saved = |chatmix| serde_json::to_vec(&State { chatmix, ..Default::default() }).unwrap();
+        std::fs::write(d.join("state.json"), saved(0.5)).unwrap();
+        assert_eq!(State::load_from(&d).chatmix, 0.5);
+
+        std::fs::write(d.join("backups").join("state-1.json"), saved(0.1)).unwrap();
+        std::fs::write(d.join("backups").join("state-2.json"), saved(0.2)).unwrap();
+        std::fs::write(d.join("state.json"), "{\"mode\":").unwrap();
+        std::fs::write(d.join("state.json.bak"), "").unwrap();
+        assert_eq!(State::load_from(&d).chatmix, 0.2);
+        assert!(d.join("state.json.broken").exists() && !d.join("state.json").exists());
+
+        std::fs::write(d.join("state.json.bak"), saved(0.3)).unwrap();
+        assert_eq!(State::load_from(&d).chatmix, 0.3);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

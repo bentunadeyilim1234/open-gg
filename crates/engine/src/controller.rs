@@ -59,6 +59,7 @@ pub struct Controller {
     save_due: bool,
     ticks: u64,
     defaults_set: Option<(Mode, Backend)>,
+    seen_xruns: u32,
     /// A/B: effects off for comparison; not saved.
     pub bypass: bool,
     /// Settings changes the main thread applies (autostart, hotkeys, tray).
@@ -108,7 +109,7 @@ impl Controller {
             st, shared: Arc::new(Shared::new()), mic_params: Arc::new(Mutex::new((0, MicParams::default()))),
             render: None, mic: None, render_failed: None, mic_failed: None, devices: Vec::new(), apps: Vec::new(),
             headset: Arc::new(Mutex::new(None)), hid_rev: Arc::new(AtomicU64::new(0)), seen_hid_rev: 0, hid_tx,
-            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None, update_state: UpdateState::NotChecked, update_tx: None, restart: false,
+            warnings: Vec::new(), driver: DriverStatus::default(), sonar: false, errors: Vec::new(), quit: false, apo_checked: false, revision: 1, params_rev: 0, save_due: false, ticks: 0, defaults_set: None, seen_xruns: 0, bypass: false, settings_rev: 0, ai_sent: [None, None], hotkey_failed: Vec::new(), update: None, update_state: UpdateState::NotChecked, update_tx: None, restart: false,
             dev_dirty: Arc::new(AtomicBool::new(true)), _watch: None, dev: None, watched: Instant::now(), metered: Instant::now() - Duration::from_secs(60),
         };
         c._watch = devices::Watch::new(c.dev_dirty.clone());
@@ -199,6 +200,8 @@ impl Controller {
             self.sync_ai();
             if vad && self.defaults_set != Some((self.st.mode, backend)) { self.set_windows_defaults(en, backend); }
         }
+        let xruns = self.shared.xruns.load(Ordering::Relaxed);
+        if xruns != self.seen_xruns { self.seen_xruns = xruns; self.revision += 1; }
         if self.save_due && self.ticks % 4 == 0 { self.st.save(); self.save_due = false; }
     }
 
@@ -313,7 +316,7 @@ impl Controller {
             output_device: st.output_device.clone(), mic_device: st.mic_device.clone(), denoiser: st.denoiser,
             devices: self.devices.clone(), presets: st.summaries(), apps: self.apps.clone(),
             headset: self.headset.lock().unwrap().clone().map(|h| Headset { mic_led: st.mic_led, inactive_minutes: st.inactive_minutes, ..h }), warnings: self.warnings.clone(), revision: self.revision,
-            settings: st.settings.clone(), bypass: self.bypass, hotkey_failed: self.hotkey_failed.clone(), update: self.update.clone(), update_state: self.update_state.clone(), driver: self.driver.clone(),
+            settings: st.settings.clone(), bypass: self.bypass, hotkey_failed: self.hotkey_failed.clone(), update: self.update.clone(), update_state: self.update_state.clone(), driver: self.driver.clone(), audio_gaps: self.seen_xruns,
         }
     }
 
@@ -349,7 +352,7 @@ impl Controller {
                     None => Reply::Err(t("No such preset").into()),
                 }
             }
-            ImportSonar => match self.st.import_sonar() { Ok(_) => Reply::Ok, Err(e) => Reply::Err(e) },
+            ImportSonar => match self.st.import_sonar() { Ok(skipped) => Reply::Imported { skipped }, Err(e) => Reply::Err(e) },
             SonarPreset(id) => return match crate::state::read_sonar() {
                 Ok(imp) => Reply::Preset(imp.presets.into_iter().find(|p| p.id == id)),
                 Err(e) => Reply::Err(e),
@@ -391,8 +394,7 @@ impl Controller {
                 return Reply::Ok;
             }
             SetSettings(s) => { self.st.settings = s; self.settings_rev += 1; Reply::Ok }
-            // Off the controller lock would be nicer, but the UAC prompt is user-paced and nothing else is urgent.
-            InstallVad => { let r = crate::vad::install(); self.ticks = 0; return match r { Ok(()) => Reply::Ok, Err(e) => Reply::Err(e) }; }
+            InstallVad => { self.ticks = 0; return Reply::Ok; } // main.rs ran the installer, off the controller lock
             KeepVadCopy => { self.ticks = 0; return match crate::vad::keep_local_copy() { Ok(()) => Reply::Ok, Err(e) => Reply::Err(e) }; }
             PreviewSound { sound, on, volume } => { crate::sounds::play(sound, on, volume); return Reply::Ok; }
             Bypass(b) => { self.bypass = b; self.revision += 1; self.push_params(); return Reply::Ok; }
@@ -406,7 +408,7 @@ impl Controller {
                 };
             }
         };
-        if matches!(reply, Reply::Ok) { self.changed(); self.push_params(); }
+        if matches!(reply, Reply::Ok | Reply::Imported { .. }) { self.changed(); self.push_params(); }
         reply
     }
 

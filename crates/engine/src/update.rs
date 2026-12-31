@@ -17,7 +17,9 @@ fn parse(v: &str) -> Vec<u32> {
 pub fn newer(remote: &str, local: &str) -> bool { parse(remote) > parse(local) }
 
 fn run(exe: &str, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = std::process::Command::new(exe).args(args).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| format!("{exe}: {e}"))?;
+    // By full path: a bare name is looked up next to our exe first, often the Downloads folder.
+    let path = Path::new(&std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into())).join("System32").join(exe);
+    let out = std::process::Command::new(path).args(args).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| format!("{exe}: {e}"))?;
     if out.status.success() { Ok(out.stdout) } else { Err(format!("{exe} {}: {}", out.status, String::from_utf8_lossy(&out.stderr).trim())) }
 }
 

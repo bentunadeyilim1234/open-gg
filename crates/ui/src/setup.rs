@@ -113,7 +113,10 @@ fn driver(app: &mut App, ui: &mut Ui, w: &mut Wizard) {
                 }
             } else if d.gg_driver || d.local_copy {
                 ui.add(egui::Label::new(RichText::new(t("Windows will ask for administrator rights.")).color(pal().dim)).wrap());
-                if ui.button(RichText::new(t("Install driver")).font(semi(14.0))).clicked() && app.send(Request::InstallVad) { app.toast(t("Driver installed")); }
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(app.installing.is_none(), egui::Button::new(RichText::new(t("Install driver")).font(semi(14.0)))).clicked() { app.install_driver(); }
+                    if app.installing.is_some() { ui.add(egui::Spinner::new()); }
+                });
             } else {
                 if ui.selectable_label(w.guide, t("Show the steps")).clicked() { w.guide = !w.guide; }
                 if w.guide {
@@ -237,10 +240,10 @@ fn tour(ui: &mut Ui) {
     ui.add_space(12.0);
     let cards = [
         (t("Mixer"), t("Volumes and meters per channel. Drag app chips between columns to route them.")),
-        (t("Presets"), t("All your Sonar presets are imported. Star favorites to switch from the tray or with Ctrl+Alt+P.")),
+        (t("Presets"), t("All your Sonar presets are imported. Star favorites to switch from the tray or with Ctrl+Alt+F11.")),
         (t("Equalizer"), t("Drag dots on the curve, or type exact values in the band table. Hold A/B to compare.")),
         (t("Microphone"), t("ClearCast AI, noise gate with a live meter, studio voice and mic monitor.")),
-        (t("Hotkeys"), t("Ctrl+Alt+M mute mic · Ctrl+Alt+E effects · Ctrl+Alt+P next preset.")),
+        (t("Hotkeys"), t("Ctrl+Alt+F9 mute mic · Ctrl+Alt+F10 effects · Ctrl+Alt+F11 next preset.")),
         (t("Headset"), t("Battery, sidetone, mic level, light and auto-off. Low battery alert at 15%.")),
     ];
     let cw = cols(ui, 3.0);

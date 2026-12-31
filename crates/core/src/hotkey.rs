@@ -25,11 +25,12 @@ pub const SOUNDS: [&str; 5] = ["Chime", "Blip", "Pop", "Bell", "Click"];
 pub struct Binding { pub action: Action, pub mods: u32, pub vk: u32 }
 
 pub fn default_bindings() -> Vec<Binding> {
+    // F-keys: AltGr is Ctrl+Alt, so Ctrl+Alt+letter would swallow characters such as € (AltGr+E).
     let ca = MOD_CONTROL | MOD_ALT;
     vec![
-        Binding { action: Action::MicMute, mods: ca, vk: b'M' as u32 },
-        Binding { action: Action::Effects, mods: ca, vk: b'E' as u32 },
-        Binding { action: Action::NextPreset(Channel::Game), mods: ca, vk: b'P' as u32 },
+        Binding { action: Action::MicMute, mods: ca, vk: 0x78 }, // F9
+        Binding { action: Action::Effects, mods: ca, vk: 0x79 }, // F10
+        Binding { action: Action::NextPreset(Channel::Game), mods: ca, vk: 0x7A }, // F11
     ]
 }
 

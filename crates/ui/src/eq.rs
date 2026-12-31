@@ -24,7 +24,7 @@ fn preset_bar(app: &mut App, ui: &mut Ui, c: Channel) {
             });
         if let Some(id) = cur.clone() {
             let fav = list.iter().any(|p| p.id == id && p.favorite);
-            if ui.button(RichText::new(if fav { "★" } else { "☆" }).color(if fav { pal().warn } else { pal().dim })).on_hover_text(t("Favorite (tray menu, Ctrl+Alt+P)")).clicked() {
+            if ui.button(RichText::new(if fav { "★" } else { "☆" }).color(if fav { pal().warn } else { pal().dim })).on_hover_text(t("Favorite (tray menu, Ctrl+Alt+F11)")).clicked() {
                 app.send(Request::SetFavorite { id: id.clone(), favorite: !fav });
             }
             if ui.button(t("Save as")).clicked() { app.naming = Some((true, format!("{cur_name} ({})", t("copy")))); }
@@ -50,17 +50,23 @@ fn preset_bar(app: &mut App, ui: &mut Ui, c: Channel) {
                     }
                     ui.close();
                 }
-                if ui.button(t("Import Sonar presets")).clicked() { if app.send(Request::ImportSonar) { app.toast(t("Sonar presets imported")); } ui.close(); }
+                if ui.button(t("Import Sonar presets")).clicked() {
+                    if let Some(Reply::Imported { skipped }) = app.call(Request::ImportSonar) {
+                        app.poll(true);
+                        app.toast(if skipped == 0 { t("Sonar presets imported").into_owned() } else { t("Sonar presets imported, %{n} could not be read").replace("%{n}", &skipped.to_string()) });
+                    }
+                    ui.close();
+                }
                 ui.separator();
                 if ui.button(RichText::new(t("Delete")).color(pal().danger)).clicked() { app.send(Request::DeletePreset(id.clone())); ui.close(); }
             });
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            // A/B: hold to hear the channel without effects.
+            // A/B: hold to hear the channel without effects. Only the button's own press and release count: the hotkey sets bypass too.
             let b = egui::Button::new(RichText::new(t("Hold for A/B")).font(semi(13.0))).selected(app.snap.bypass).min_size(vec2(110.0, 30.0));
             let r = ui.add(b).on_hover_text(t("Hold to hear without effects, release to hear them again"));
             let down = r.is_pointer_button_down_on();
-            if down != app.snap.bypass { app.snap.bypass = down; app.call(Request::Bypass(down)); }
+            if down != app.ab_held { app.ab_held = down; app.snap.bypass = down; app.call(Request::Bypass(down)); }
         });
     });
     // Favorites as one-click cards.

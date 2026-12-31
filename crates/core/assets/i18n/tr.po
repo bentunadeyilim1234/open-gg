@@ -88,8 +88,8 @@ msgstr "Hakkında"
 msgid "Add a .json file there; see example.json"
 msgstr "Oraya bir .json dosyası ekleyin; example.json'a bakın"
 
-msgid "All your Sonar presets are imported. Star favorites to switch from the tray or with Ctrl+Alt+P."
-msgstr "Tüm Sonar presetleriniz içe aktarıldı. Tepsiden veya Ctrl+Alt+P ile geçmek için favorilere yıldız ekleyin."
+msgid "All your Sonar presets are imported. Star favorites to switch from the tray or with Ctrl+Alt+F11."
+msgstr "Tüm Sonar presetleriniz içe aktarıldı. Tepsiden veya Ctrl+Alt+F11 ile geçmek için favorilere yıldız ekleyin."
 
 msgid "An open source, lightweight replacement for SteelSeries Sonar: virtual channels, equalizer, ChatMix, mic noise cancelling and your Arctis battery and settings."
 msgstr "SteelSeries Sonar'ın açık kaynak, hafif alternatifi: sanal kanallar, ekolayzer, ChatMix, mikrofon gürültü engelleme ve Arctis pil/ayarları."
@@ -160,8 +160,8 @@ msgstr "Bağlı"
 msgid "Ctrl+Alt+E"
 msgstr "Ctrl+Alt+E"
 
-msgid "Ctrl+Alt+M mute mic · Ctrl+Alt+E effects · Ctrl+Alt+P next preset."
-msgstr "Ctrl+Alt+M mikrofonu sustur · Ctrl+Alt+E efektler · Ctrl+Alt+P sonraki preset."
+msgid "Ctrl+Alt+F9 mute mic · Ctrl+Alt+F10 effects · Ctrl+Alt+F11 next preset."
+msgstr "Ctrl+Alt+F9 mikrofonu sustur · Ctrl+Alt+F10 efektler · Ctrl+Alt+F11 sonraki preset."
 
 msgid "DeepFilterNet3 plus broadcast tone: de-esser, compressor, presence."
 msgstr "DeepFilterNet3 ve yayıncı tonu: de-esser, kompresör, presence."
@@ -229,8 +229,8 @@ msgstr "Dosyaya aktar…"
 msgid "Exported"
 msgstr "Dışa aktarıldı"
 
-msgid "Favorite (tray menu, Ctrl+Alt+P)"
-msgstr "Favori (tepsi menüsü, Ctrl+Alt+P)"
+msgid "Favorite (tray menu, Ctrl+Alt+F11)"
+msgstr "Favori (tepsi menüsü, Ctrl+Alt+F11)"
 
 msgid "Finish"
 msgstr "Bitir"
@@ -948,3 +948,9 @@ msgstr "Denetlenemedi"
 
 msgid "Virtual microphone not found (with VB-Cable it needs the A+B pack)"
 msgstr "Sanal mikrofon bulunamadı (VB-Cable ile A+B paketi gerekir)"
+
+msgid "Sonar presets imported, %{n} could not be read"
+msgstr "Sonar presetleri içe aktarıldı, %{n} tanesi okunamadı"
+
+msgid "Audio gaps since OpenGG started: %{n}"
+msgstr "OpenGG başladığından beri ses kesintisi: %{n}"

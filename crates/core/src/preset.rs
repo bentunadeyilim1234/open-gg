@@ -152,7 +152,10 @@ impl Preset {
         if let Ok(e) = serde_json::from_str::<SonarExport>(s) {
             return Ok(Self { id: new_id(), name: e.name, channel: Channel::from_vad(e.vad).unwrap_or(fallback), favorite: false, data: e.data });
         }
-        Ok(Self { id: new_id(), name: "Imported".into(), channel: fallback, favorite: false, data: serde_json::from_str(s)? })
+        let data: PresetData = serde_json::from_str(s)?;
+        // Every field is optional, so any JSON object parses.
+        if data == (PresetData { extra: data.extra.clone(), ..Default::default() }) { return Err(serde::de::Error::custom("not a Sonar preset")); }
+        Ok(Self { id: new_id(), name: "Imported".into(), channel: fallback, favorite: false, data })
     }
 }
 
@@ -192,5 +195,7 @@ mod tests {
         let p = Preset { id: "x".into(), name: "Test".into(), channel: Channel::Media, favorite: false, data: PresetData::flat() };
         let q = Preset::from_json(&p.to_sonar_json(), Channel::Game).unwrap();
         assert_eq!((q.name.as_str(), q.channel, &q.data), ("Test", Channel::Media, &p.data));
+        assert_eq!(Preset::from_json(GAME, Channel::Aux).unwrap().channel, Channel::Aux);
+        assert!(Preset::from_json(r#"{"name":"some-package","version":"1.0"}"#, Channel::Game).is_err());
     }
 }
