@@ -5,58 +5,162 @@ use egui::{pos2, vec2, Color32, CornerRadius, Pos2, Rect, Response, Sense, Shape
 use ogg_core::{Filter, FilterType, PresetData};
 use ogg_dsp::chain::ChainParams;
 
-/// Vertical fader 0..1 with a level meter. Double-click resets to 100%.
-pub fn fader(ui: &mut Ui, value: &mut f32, meter: f32, color: Color32, height: f32) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(36.0, height), Sense::click_and_drag());
-    let track = Rect::from_center_size(rect.center(), vec2(6.0, height - 20.0));
-    let p = ui.painter();
-    p.rect_filled(track, CornerRadius::same(3), pal().well);
-    let lvl = meter.clamp(0.0, 1.0).sqrt(); // sqrt reads closer to dB on a short bar
-    if lvl > 0.001 {
-        let m = Rect::from_min_max(pos2(track.min.x, track.max.y - track.height() * lvl), track.max);
-        p.rect_filled(m, CornerRadius::same(3), color);
+#[derive(Clone, Copy, PartialEq)]
+pub enum Icon { Mixer, Wave, Mic, Headphones, Sliders, Speaker, Muted, Game, Chat, Music, Aux, Check, Warning, Info, Keys, Dots, Left, Right, Up }
+
+/// Line icons drawn in a 20x20 box scaled to `size`, so no image or icon font is needed.
+pub fn paint_icon(p: &egui::Painter, c: Pos2, size: f32, icon: Icon, color: Color32) {
+    let k = size / 20.0;
+    let at = |x: f32, y: f32| c + vec2(x - 10.0, y - 10.0) * k;
+    let st = Stroke::new(1.7 * k.max(0.8), color);
+    let line = |pts: &[(f32, f32)]| { p.add(Shape::line(pts.iter().map(|&(x, y)| at(x, y)).collect(), st)); };
+    let dot = |x: f32, y: f32, r: f32| { p.circle_stroke(at(x, y), r * k, st); };
+    let boxed = |a: (f32, f32), b: (f32, f32), round: u8| { p.rect_stroke(Rect::from_min_max(at(a.0, a.1), at(b.0, b.1)), CornerRadius::same(round), st, StrokeKind::Middle); };
+    let arc = |x: f32, y: f32, r: f32, from: f32, to: f32| { p.add(Shape::line((0..=12).map(|i| { let a = from + (to - from) * i as f32 / 12.0; at(x + r * a.cos(), y + r * a.sin()) }).collect(), st)); };
+    use std::f32::consts::{PI, TAU};
+    match icon {
+        Icon::Mixer => { for (x, y) in [(4.0, 12.0), (10.0, 7.0), (16.0, 13.0)] { line(&[(x, 3.0), (x, 17.0)]); line(&[(x - 2.5, y), (x + 2.5, y)]); } }
+        Icon::Wave => line(&[(2.0, 12.0), (5.0, 7.0), (8.0, 7.0), (12.0, 13.0), (15.0, 13.0), (18.0, 8.0)]),
+        Icon::Mic => { boxed((7.0, 2.0), (13.0, 11.0), (3.0 * k) as u8); arc(10.0, 9.0, 6.0, 0.0, PI); line(&[(10.0, 15.0), (10.0, 18.0)]); }
+        Icon::Headphones => { arc(10.0, 11.0, 7.0, PI, TAU); boxed((3.0, 11.0), (6.0, 17.0), 2); boxed((14.0, 11.0), (17.0, 17.0), 2); }
+        Icon::Sliders => { for (y, x) in [(6.0, 13.0), (14.0, 7.0)] { line(&[(2.0, y), (x - 2.5, y)]); line(&[(x + 2.5, y), (18.0, y)]); dot(x, y, 2.5); } }
+        Icon::Speaker | Icon::Muted => {
+            line(&[(3.0, 8.0), (6.0, 8.0), (10.0, 4.0), (10.0, 16.0), (6.0, 12.0), (3.0, 12.0), (3.0, 8.0)]);
+            if icon == Icon::Muted { line(&[(13.0, 8.0), (17.0, 12.0)]); line(&[(17.0, 8.0), (13.0, 12.0)]); } else { arc(10.0, 10.0, 4.0, -0.8, 0.8); arc(10.0, 10.0, 7.0, -0.8, 0.8); }
+        }
+        Icon::Game => { boxed((2.0, 6.0), (18.0, 15.0), (4.0 * k) as u8); line(&[(5.0, 10.5), (9.0, 10.5)]); line(&[(7.0, 8.5), (7.0, 12.5)]); dot(13.0, 9.5, 0.6); dot(15.0, 11.5, 0.6); }
+        Icon::Chat => line(&[(3.0, 4.0), (17.0, 4.0), (17.0, 13.0), (9.0, 13.0), (5.0, 17.0), (5.0, 13.0), (3.0, 13.0), (3.0, 4.0)]),
+        Icon::Music => { line(&[(7.0, 15.0), (7.0, 4.0), (16.0, 3.0), (16.0, 14.0)]); dot(5.0, 15.0, 2.0); dot(14.0, 14.0, 2.0); }
+        Icon::Aux => { boxed((7.0, 7.0), (13.0, 14.0), 2); line(&[(10.0, 2.0), (10.0, 7.0)]); line(&[(10.0, 14.0), (10.0, 18.0)]); }
+        Icon::Check => line(&[(4.0, 10.5), (8.0, 14.5), (16.0, 6.0)]),
+        Icon::Warning => { line(&[(10.0, 3.0), (18.0, 17.0), (2.0, 17.0), (10.0, 3.0)]); line(&[(10.0, 8.0), (10.0, 12.5)]); line(&[(10.0, 14.5), (10.0, 15.0)]); }
+        Icon::Info => { dot(10.0, 10.0, 8.0); line(&[(10.0, 9.0), (10.0, 14.0)]); line(&[(10.0, 6.0), (10.0, 6.5)]); }
+        Icon::Keys => { boxed((2.0, 5.0), (18.0, 15.0), 2); for x in [5.5, 10.0, 14.5] { line(&[(x - 0.5, 8.5), (x + 0.5, 8.5)]); } line(&[(6.0, 12.0), (14.0, 12.0)]); }
+        Icon::Dots => { for x in [5.0, 10.0, 15.0] { p.circle_filled(at(x, 10.0), 1.4 * k, color); } }
+        Icon::Left => line(&[(12.0, 5.0), (7.0, 10.0), (12.0, 15.0)]),
+        Icon::Right => line(&[(8.0, 5.0), (13.0, 10.0), (8.0, 15.0)]),
+        Icon::Up => { line(&[(10.0, 17.0), (10.0, 4.0)]); line(&[(5.0, 9.0), (10.0, 4.0), (15.0, 9.0)]); }
     }
-    if let Some(pt) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
-        *value = ((track.max.y - pt.y) / track.height()).clamp(0.0, 1.0);
-        resp.mark_changed();
-    }
-    if resp.double_clicked() { *value = 1.0; resp.mark_changed(); }
-    let y = track.max.y - track.height() * *value;
-    let h = Rect::from_center_size(pos2(track.center().x, y), vec2(18.0, 14.0));
-    p.rect_filled(h, CornerRadius::same(3), if pal().dark { Color32::WHITE } else { pal().panel });
-    p.rect_stroke(h, CornerRadius::same(3), Stroke::new(1.0, pal().line), StrokeKind::Inside);
-    p.line_segment([pos2(h.min.x + 4.0, y), pos2(h.max.x - 4.0, y)], Stroke::new(2.0, pal().accent));
-    resp.on_hover_text(format!("{:.0}%", *value * 100.0))
 }
 
-pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(40.0, 22.0), Sense::click());
-    if resp.clicked() { *on = !*on; resp.mark_changed(); }
-    let t = ui.ctx().animate_bool(resp.id, *on);
-    let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(11), pal().line.lerp_to_gamma(pal().accent, t));
-    p.circle_filled(pos2(rect.min.x + 11.0 + t * 18.0, rect.center().y), 8.0, Color32::WHITE);
+/// An icon on a filled rounded tile (channel badges).
+pub fn tile(ui: &mut Ui, icon: Icon, fill: Color32, size: f32) {
+    let (r, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    ui.painter().rect_filled(r, CornerRadius::same((size * 0.32) as u8), fill);
+    paint_icon(ui.painter(), r.center(), size * 0.5, icon, crate::theme::on_fill(fill));
+}
+
+/// A round button showing only an icon; `label` names it for tooltips and screen readers.
+pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    let hot = resp.hovered() || resp.has_focus();
+    ui.painter().circle(r.center(), 16.5, if hot { pal().panel2 } else { pal().panel }, Stroke::new(1.0, if hot { pal().dim } else { pal().line }));
+    paint_icon(ui.painter(), r.center(), 17.0, icon, pal().text);
+    resp.on_hover_text(label)
+}
+
+/// Mute toggle: a round speaker button; while muted red with a crossed speaker (not color alone), and labelled
+/// when `compact` is false.
+pub fn mute_button(ui: &mut Ui, muted: &mut bool, mic: bool, compact: bool) -> Response {
+    let mut resp = if *muted && compact {
+        let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, true, t("Muted").as_ref()));
+        ui.painter().circle_filled(r.center(), 17.0, pal().danger);
+        paint_icon(ui.painter(), r.center(), 17.0, Icon::Muted, Color32::WHITE);
+        resp.on_hover_text(t("Unmute"))
+    } else if *muted {
+        let label = t("Muted");
+        let galley = ui.painter().layout_no_wrap(label.to_string(), semi(13.0), Color32::WHITE);
+        let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 46.0, 34.0), Sense::click());
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, true, label.as_ref()));
+        ui.painter().rect_filled(r, CornerRadius::same(17), pal().danger);
+        paint_icon(ui.painter(), pos2(r.min.x + 20.0, r.center().y), 16.0, Icon::Muted, Color32::WHITE);
+        ui.painter().galley(pos2(r.min.x + 33.0, r.center().y - galley.size().y / 2.0), galley, Color32::WHITE);
+        resp.on_hover_text(t("Unmute"))
+    } else {
+        icon_button(ui, if mic { Icon::Mic } else { Icon::Speaker }, &t("Mute"))
+    };
+    if resp.clicked() { *muted = !*muted; resp.mark_changed(); }
     resp
 }
 
-pub fn speaker(ui: &mut Ui, muted: &mut bool) -> Response {
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(26.0, 22.0), Sense::click());
-    if resp.clicked() { *muted = !*muted; resp.mark_changed(); }
+pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(46.0, 26.0), Sense::click());
+    if resp.clicked() { *on = !*on; resp.mark_changed(); }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
+    let t = ui.ctx().animate_bool(resp.id, *on);
     let p = ui.painter();
-    p.rect_stroke(rect, CornerRadius::same(4), Stroke::new(1.0, if resp.hovered() { pal().dim } else { pal().line }), StrokeKind::Inside);
-    let c = rect.center() - vec2(3.0, 0.0);
-    let col = if *muted { pal().danger } else { pal().text };
-    p.add(Shape::convex_polygon(vec![c + vec2(-5.0, -2.5), c + vec2(-2.0, -2.5), c + vec2(2.0, -6.0), c + vec2(2.0, 6.0), c + vec2(-2.0, 2.5), c + vec2(-5.0, 2.5)], col, Stroke::NONE));
-    if *muted {
-        p.line_segment([c + vec2(5.0, -4.0), c + vec2(11.0, 4.0)], Stroke::new(1.5, col));
-        p.line_segment([c + vec2(11.0, -4.0), c + vec2(5.0, 4.0)], Stroke::new(1.5, col));
+    let knob = pos2(rect.min.x + 13.0 + t * 20.0, rect.center().y);
+    if *on {
+        p.rect_filled(rect, CornerRadius::same(13), pal().accent);
+        p.circle_filled(knob, 10.0, crate::theme::on_accent(pal()));
+        paint_icon(p, knob, 13.0, Icon::Check, pal().accent);
     } else {
-        for r in [5.0f32, 8.0] {
-            let pts: Vec<Pos2> = (0..=8).map(|i| { let a = -0.8 + 1.6 * i as f32 / 8.0; c + vec2(r * a.cos() + 2.0, r * a.sin()) }).collect();
-            p.add(Shape::line(pts, Stroke::new(1.3, col)));
-        }
+        p.rect(rect, CornerRadius::same(13), pal().panel, Stroke::new(2.0, pal().dim), StrokeKind::Inside);
+        p.circle_filled(knob, 7.0, pal().dim);
     }
-    resp.on_hover_text(if *muted { t("Unmute") } else { t("Mute") })
+    if resp.has_focus() { p.rect_stroke(rect.expand(3.0), CornerRadius::same(16), Stroke::new(1.5, pal().text), StrokeKind::Outside); }
+    resp
+}
+
+/// Horizontal slider with a ring handle; arrow keys move it by 1/50 of the range (or `step`).
+pub fn slider(ui: &mut Ui, value: &mut f64, range: std::ops::RangeInclusive<f64>, step: f64, width: f32, color: Color32, label: &str) -> Response {
+    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 28.0), Sense::click_and_drag());
+    let (lo, hi) = (*range.start(), *range.end());
+    let track = Rect::from_center_size(rect.center(), vec2(width - 18.0, 8.0));
+    let snap = |v: f64| if step > 0.0 { (v / step).round() * step } else { v }.clamp(lo, hi);
+    let old = *value;
+    if let Some(pt) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
+        *value = snap(lo + (hi - lo) * ((pt.x - track.min.x) / track.width()).clamp(0.0, 1.0) as f64);
+    }
+    if resp.has_focus() {
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, ..Default::default() }));
+        let by = if step > 0.0 { step } else { (hi - lo) / 50.0 };
+        ui.input(|i| { *value = (*value + by * (i.num_presses(egui::Key::ArrowRight) as f64 - i.num_presses(egui::Key::ArrowLeft) as f64)).clamp(lo, hi); });
+    }
+    if *value != old { resp.mark_changed(); }
+    let enabled = ui.is_enabled();
+    resp.widget_info(|| egui::WidgetInfo::slider(enabled, *value, label));
+    let col = if enabled { color } else { pal().dim };
+    let x = track.min.x + track.width() * (((*value - lo) / (hi - lo)).clamp(0.0, 1.0)) as f32;
+    let p = ui.painter();
+    p.rect_filled(track, CornerRadius::same(4), pal().well);
+    p.rect_filled(Rect::from_min_max(track.min, pos2(x, track.max.y)), CornerRadius::same(4), col);
+    p.circle(pos2(x, track.center().y), if resp.hovered() || resp.has_focus() { 10.5 } else { 9.0 }, pal().panel, Stroke::new(2.5, col));
+    resp
+}
+
+/// One choice out of a few, as a pill-shaped group; the chosen one is filled and ticked. Returns the clicked index.
+pub fn segmented(ui: &mut Ui, options: &[std::borrow::Cow<'_, str>], current: Option<usize>) -> Option<usize> {
+    let mut clicked = None;
+    egui::Frame::new().fill(pal().panel2).stroke(Stroke::new(1.0, pal().line)).corner_radius(CornerRadius::same(18)).inner_margin(2).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            // In a right-to-left parent the first option must still be the leftmost.
+            let rtl = ui.layout().prefer_right_to_left();
+            for n in 0..options.len() {
+                let i = if rtl { options.len() - 1 - n } else { n };
+                let label = &options[i];
+                let on = current == Some(i);
+                let color = if on { crate::theme::on_accent(pal()) } else { pal().dim };
+                let galley = ui.painter().layout_no_wrap(label.to_string(), semi(13.5), color);
+                let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + if on { 44.0 } else { 26.0 }, 30.0), Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, label.as_ref()));
+                if on { ui.painter().rect_filled(r, CornerRadius::same(15), pal().accent); paint_icon(ui.painter(), pos2(r.min.x + 18.0, r.center().y), 14.0, Icon::Check, color); }
+                else if resp.hovered() || resp.has_focus() { ui.painter().rect_filled(r, CornerRadius::same(15), pal().line.gamma_multiply(0.5)); }
+                ui.painter().galley(pos2(r.max.x - galley.size().x - 13.0, r.center().y - galley.size().y / 2.0), galley, color);
+                if resp.clicked() { clicked = Some(i); }
+            }
+        });
+    });
+    clicked
+}
+
+/// The one filled button of a view.
+pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
+    let b = egui::Button::new(egui::RichText::new(text).font(semi(14.0)).color(crate::theme::on_accent(pal()))).fill(pal().accent).stroke(Stroke::NONE).min_size(vec2(96.0, 36.0));
+    ui.add_enabled(enabled, b)
 }
 
 const FMIN: f64 = 20.0;
@@ -84,9 +188,9 @@ pub fn regions(ui: &mut Ui, width: f32) {
 /// right-click: band on/off. Returns true when `data` changed.
 pub fn eq_graph(ui: &mut Ui, data: &mut PresetData, selected: &mut usize, size: egui::Vec2, active: bool) -> bool {
     let (outer, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    let r = Rect::from_min_max(outer.min + vec2(60.0, 8.0), outer.max - vec2(0.0, 24.0));
+    let r = Rect::from_min_max(outer.min + vec2(60.0, 8.0), outer.max - vec2(16.0, 24.0));
     let p = ui.painter_at(outer);
-    p.rect_filled(r, CornerRadius::same(4), pal().well);
+    p.rect_filled(r, CornerRadius::same(8), pal().panel2);
     for f in [20.0, 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 20000.0] {
         let x = x_of(f, r);
         p.line_segment([pos2(x, r.min.y), pos2(x, r.max.y)], Stroke::new(1.0, grid(10)));
@@ -107,7 +211,7 @@ pub fn eq_graph(ui: &mut Ui, data: &mut PresetData, selected: &mut usize, size: 
     // Pick the band under the pointer when a drag or click starts.
     // Where the button went down: by drag_started the pointer may already be past the threshold.
     let ptr = resp.ctx.input(|i| i.pointer.press_origin()).filter(|_| resp.drag_started()).or(resp.interact_pointer_pos()).or(resp.hover_pos());
-    let nearest = ptr.and_then(|pt| bands.iter().map(|(i, f)| (*i, pos(f).distance(pt))).filter(|(_, d)| *d < 14.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
+    let nearest = ptr.and_then(|pt| bands.iter().map(|(i, f)| (*i, pos(f).distance(pt))).filter(|(_, d)| *d < 16.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
     if resp.drag_started() || resp.clicked() || resp.secondary_clicked() { if let Some(i) = nearest { *selected = i; } }
     if let Some((_, mut f)) = bands.iter().copied().find(|(i, _)| *i == *selected) {
         if resp.dragged() {
@@ -132,14 +236,23 @@ pub fn eq_graph(ui: &mut Ui, data: &mut PresetData, selected: &mut usize, size: 
         pos2(x_of(f, r), y_of(params.response_db(f).clamp(-DB * 1.4, DB * 1.4), r))
     }).collect();
     let curve_col = if active { pal().text } else { pal().dim.gamma_multiply(0.6) };
-    ui.painter_at(r).add(Shape::line(curve, Stroke::new(1.6, curve_col)));
+    let fill = if active { pal().accent.gamma_multiply(0.12) } else { Color32::TRANSPARENT };
+    let mut area = egui::Mesh::default();
+    for (i, pt) in curve.iter().enumerate() {
+        area.colored_vertex(*pt, fill);
+        area.colored_vertex(pos2(pt.x, y_of(0.0, r)), fill);
+        if i > 0 { let n = 2 * i as u32; area.add_triangle(n - 2, n - 1, n); area.add_triangle(n - 1, n, n + 1); }
+    }
+    ui.painter_at(r).add(area);
+    ui.painter_at(r).add(Shape::line(curve, Stroke::new(2.0, if active { pal().accent } else { curve_col })));
     let eq = data.parametric_eq.as_ref().unwrap();
     for (i, f) in eq.ordered() {
         let c = pal().bands[(i - 1) % 10];
         let c = if f.enabled { c } else { c.gamma_multiply(0.3) };
         let at = pos(&f);
-        if i == *selected { p.circle_stroke(at, 9.0, Stroke::new(1.5, pal().text)); }
-        p.circle_filled(at, 5.5, c);
+        if i == *selected { p.circle_stroke(at, 13.0, Stroke::new(1.5, pal().text)); }
+        p.circle_filled(at, 10.0, c);
+        p.text(at, egui::Align2::CENTER_CENTER, i, bold(11.0), crate::theme::on_fill(c));
     }
     if nearest.is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
     changed
@@ -150,19 +263,21 @@ fn grid(alpha: u8) -> Color32 { if pal().dark { Color32::from_white_alpha(alpha)
 
 /// A rounded panel filling the available width.
 pub fn card<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Frame::new().fill(pal().panel).corner_radius(CornerRadius::same(10)).inner_margin(16)
-        .show(ui, |ui| { ui.set_width(ui.available_width()); ui.vertical(add).inner }).inner
+    card_frame().show(ui, |ui| { ui.set_width(ui.available_width()); ui.vertical(add).inner }).inner
 }
 
 /// A card with a fixed content width, for cards side by side in a row.
 pub fn card_w<R>(ui: &mut Ui, width: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    egui::Frame::new().fill(pal().panel).corner_radius(CornerRadius::same(10)).inner_margin(16)
-        .show(ui, |ui| { ui.set_width(width); ui.vertical(add).inner }).inner
+    card_frame().show(ui, |ui| { ui.set_width(width); ui.vertical(add).inner }).inner
 }
+
+/// The card's surface; `CARD_PAD` is its margin, for width sums.
+pub fn card_frame() -> egui::Frame { egui::Frame::new().fill(pal().panel).corner_radius(CornerRadius::same(18)).inner_margin(CARD_PAD) }
+pub const CARD_PAD: f32 = 18.0;
 
 /// Section title with an optional hint under it.
 pub fn header(ui: &mut Ui, title: &str, hint: Option<&str>) {
-    ui.label(egui::RichText::new(title).font(bold(14.0)));
+    ui.label(egui::RichText::new(title).font(bold(15.0)));
     if let Some(h) = hint { ui.label(egui::RichText::new(h).small().color(pal().dim)); }
     ui.add_space(4.0);
 }
@@ -199,7 +314,7 @@ pub fn battery_ring(ui: &mut Ui, pct: Option<u8>, charging: bool, size: f32) {
         let n = (64.0 * v as f32 / 100.0).ceil() as usize;
         let pts: Vec<Pos2> = (0..=n).map(|i| { let a = -std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * (i as f32 / 64.0); c + vec2(a.cos(), a.sin()) * rad }).collect();
         if pts.len() > 1 { p.add(Shape::line(pts, Stroke::new(5.0, col))); }
-        p.text(c - vec2(0.0, if charging { 5.0 } else { 0.0 }), egui::Align2::CENTER_CENTER, format!("{v}%"), bold(size * 0.22), pal().text);
+        p.text(c - vec2(0.0, if charging { 5.0 } else { 0.0 }), egui::Align2::CENTER_CENTER, t("%{n}%").replace("%{n}", &v.to_string()), bold(size * 0.22), pal().text);
         if charging { p.text(c + vec2(0.0, size * 0.18), egui::Align2::CENTER_CENTER, "⚡", semi(size * 0.16), col); }
     } else {
         p.text(c, egui::Align2::CENTER_CENTER, "—", bold(size * 0.25), pal().dim);

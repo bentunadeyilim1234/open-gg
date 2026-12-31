@@ -1,6 +1,6 @@
 name: build
 
-# Pull requests: test and build. Every push to main: test, build, and publish a release.
+# Pull requests: test, and build with the quicker `fast` profile. Every push to main: test, build `release`, publish.
 # The version is the workspace version's major.minor plus the run number as patch (0.1.0 -> 0.1.<run>),
 # written into Cargo.toml before building so the exes report the same version as the release tag.
 on:
@@ -10,14 +10,14 @@ on:
     paths-ignore: ["**.md", "docs/**", "LICENSE"]
 
 permissions:
-  contents: write # create the release and its tag
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  windows:
+  test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +28,7 @@ jobs:
 
       - name: Version
         shell: pwsh
-        run: |
+        run: &version |
           $base = (Select-String -Path Cargo.toml -Pattern '^version = "(\d+)\.(\d+)\.\d+"').Matches[0].Groups
           $ver = "$($base[1].Value).$($base[2].Value).${{ github.run_number }}"
           (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$ver`"" | Set-Content Cargo.toml
@@ -38,28 +38,62 @@ jobs:
       - name: Test
         run: cargo test --workspace --profile fast
 
+  build:
+    runs-on: windows-latest
+    env:
+      PROFILE: ${{ github.event_name == 'pull_request' && 'fast' || 'release' }}
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Version
+        shell: pwsh
+        run: *version
+
       - name: Build
-        run: cargo build --workspace --release
+        shell: pwsh
+        run: cargo build --workspace --profile $env:PROFILE
 
       - name: Third-party notices
         run: python tools/third_party_notices.py THIRD-PARTY-NOTICES.txt
 
       - name: Package
+        id: package
         shell: pwsh
         run: |
           $dir = "OpenGG-v$env:VERSION-windows-x64"
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target/release/open-gg.exe, target/release/open-gg-engine.exe, LICENSE, THIRD-PARTY-NOTICES.txt, README.md $dir
+          Copy-Item "target/$env:PROFILE/open-gg.exe", "target/$env:PROFILE/open-gg-engine.exe", LICENSE, THIRD-PARTY-NOTICES.txt, README.md $dir
           Compress-Archive -Path $dir -DestinationPath "$dir.zip"
           "ZIP=$dir.zip" | Out-File -Append $env:GITHUB_ENV
+          "version=$env:VERSION" | Out-File -Append $env:GITHUB_OUTPUT
+          $sizes = Get-ChildItem $dir -Filter *.exe | ForEach-Object { "$($_.Name)=$($_.Length)" }
+          "::notice title=exe sizes::$env:PROFILE $sizes"
 
       - uses: actions/upload-artifact@v4
         with:
           name: OpenGG-windows-x64
           path: ${{ env.ZIP }}
 
+  release:
+    needs: [test, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and its tag
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: OpenGG-windows-x64
+
       - name: Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v${{ env.VERSION }}" "${{ env.ZIP }}" --target "${{ github.sha }}" --title "OpenGG v${{ env.VERSION }}" --generate-notes
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: gh release create "v$VERSION" "OpenGG-v$VERSION-windows-x64.zip" --target "${{ github.sha }}" --title "OpenGG v$VERSION" --generate-notes

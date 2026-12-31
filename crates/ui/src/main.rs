@@ -14,6 +14,7 @@ mod theme;
 mod widgets;
 
 use client::Client;
+use widgets::Icon;
 use egui::{vec2, Align, Color32, CornerRadius, Frame, Layout, RichText, Ui};
 use ogg_core::i18n::t;
 use ogg_core::ipc::{AppSettings, Mode, Reply, Request, Snapshot};
@@ -28,7 +29,7 @@ pub const TITLE: &str = "OpenGG — Open source Sonar replacement";
 const UI_SLOT: &str = "OpenGG.ui";
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Tab { Mixer, Ch(Channel), Device, Settings, About }
+pub enum Tab { Mixer, Ch(Channel), Device, Settings, Hotkeys, About }
 
 pub struct App {
     client: Option<Client>,
@@ -60,6 +61,12 @@ pub struct App {
     pub installing: Option<std::sync::mpsc::Receiver<Option<Reply>>>,
     /// "Hold for A/B" is pressed.
     pub ab_held: bool,
+    /// The render channel last shown on the equalizer page.
+    pub last_eq: Channel,
+    /// The equalizer shows the band editor ("Detailed").
+    pub detail: bool,
+    /// The microphone page shows its parametric equalizer.
+    pub mic_eq: bool,
     last_snap: Instant,
     show_req: Arc<AtomicBool>,
     hidden: bool,
@@ -77,7 +84,7 @@ impl App {
         theme::apply(&cc.egui_ctx, theme::DARK);
         let mut a = Self {
             client: Client::connect(), last_connect: Instant::now(), snap: Snapshot::default(), tab: Tab::Mixer, preset: None,
-            meters: [0.0; 6], band: 1, search: String::new(), naming: None, toast: None, toast_undo: false, undo: Vec::new(), last_edit: None, setup: None, icons: HashMap::new(), dismissed: Vec::new(), hs_pending: HashMap::new(), capturing: None, update_open: false, installing: None, ab_held: false,
+            meters: [0.0; 6], band: 1, search: String::new(), naming: None, toast: None, toast_undo: false, undo: Vec::new(), last_edit: None, setup: None, icons: HashMap::new(), dismissed: Vec::new(), hs_pending: HashMap::new(), capturing: None, update_open: false, installing: None, ab_held: false, last_eq: Channel::Game, detail: false, mic_eq: false,
             last_snap: Instant::now() - Duration::from_secs(9), show_req, hidden: false, applied: None, decorated: false,
         };
         a.poll(true);
@@ -166,7 +173,14 @@ impl App {
 
     pub fn page_channel(&self) -> Option<Channel> { if let Tab::Ch(c) = self.tab { Some(c) } else { None } }
 
-    pub fn open(&mut self, tab: Tab) { if self.tab != tab { self.tab = tab; self.preset = None; self.sync_preset(); } }
+    pub fn open(&mut self, tab: Tab) {
+        if self.tab == tab { return; }
+        if let Tab::Ch(c) = tab { if c != Channel::Mic { self.last_eq = c; } }
+        self.tab = tab;
+        self.preset = None;
+        self.search.clear();
+        self.sync_preset();
+    }
 
     /// Keeps `preset` equal to the selection of the open channel page.
     pub fn sync_preset(&mut self) {
@@ -289,97 +303,109 @@ fn window_buttons(ctx: &egui::Context) {
     });
 }
 
-fn nav_button(ui: &mut Ui, selected: bool, color: Color32, label: &str) -> bool {
-    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::click());
+/// One destination in the left rail: icon above label.
+fn nav_button(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> bool {
+    let (r, resp) = ui.allocate_exact_size(vec2(80.0, 62.0), egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
     let p = ui.painter();
-    if selected { p.rect_filled(r, CornerRadius::same(8), pal().panel2); }
-    else if resp.hovered() { p.rect_filled(r, CornerRadius::same(8), pal().panel2.gamma_multiply(0.5)); }
-    p.circle_filled(egui::pos2(r.min.x + 16.0, r.center().y), 4.5, color);
-    p.text(egui::pos2(r.min.x + 30.0, r.center().y), egui::Align2::LEFT_CENTER, label, semi(14.0), if selected { pal().text } else { pal().dim });
+    let col = if selected { theme::on_accent(pal()) } else { pal().dim };
+    if selected { p.rect_filled(r, CornerRadius::same(18), pal().accent); }
+    else if resp.hovered() || resp.has_focus() { p.rect_filled(r, CornerRadius::same(18), pal().panel.gamma_multiply(0.7)); }
+    widgets::paint_icon(p, egui::pos2(r.center().x, r.min.y + 22.0), 20.0, icon, col);
+    p.text(egui::pos2(r.center().x, r.min.y + 46.0), egui::Align2::CENTER_CENTER, label, semi(12.5), col);
     resp.clicked()
 }
 
-fn sidebar(app: &mut App, ui: &mut Ui) {
-    // Bottom block first, in its own top-down panel, so it never overlaps the navigation.
-    egui::Panel::bottom("nav_bottom").resizable(false).show_separator_line(false).frame(Frame::new()).show(ui, |ui| {
-        ui.add_space(8.0);
-        if nav_button(ui, app.tab == Tab::About, pal().dim, &t("About")) { app.open(Tab::About); }
-        ui.add_space(6.0);
+fn rail(app: &mut App, ui: &mut Ui) {
+    // Bottom block first, in its own panel, so it never overlaps the navigation.
+    egui::Panel::bottom("nav_bottom").resizable(false).show_separator_line(false).frame(Frame::new()).show(ui, |ui| ui.vertical_centered(|ui| {
         if let Some(h) = app.snap.headset.clone() {
             let st = h.status;
-            let resp = Frame::new().fill(pal().panel).corner_radius(CornerRadius::same(10)).inner_margin(10).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    widgets::battery_ring(ui, st.filter(|s| s.connected).map(|s| s.battery), st.is_some_and(|s| s.charging), 46.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(h.product.replace("SteelSeries ", "")).font(semi(13.0)));
-                        let s = match st { Some(s) if s.connected => if s.charging { t("Charging") } else { t("Connected") }, _ => t("Not connected") };
-                        ui.label(RichText::new(s).small().color(pal().dim));
-                    });
-                });
-            }).response;
-            if resp.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { app.open(Tab::Device); }
-            ui.add_space(10.0);
+            let resp = Frame::new().fill(pal().panel).corner_radius(CornerRadius::same(18)).inner_margin(10).show(ui, |ui| ui.vertical_centered(|ui| {
+                ui.set_width(58.0);
+                widgets::battery_ring(ui, st.filter(|s| s.connected).map(|s| s.battery), st.is_some_and(|s| s.charging), 46.0);
+                ui.label(RichText::new(t("Headset")).font(semi(11.5)).color(pal().dim));
+            })).response;
+            if resp.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(h.product.replace("SteelSeries ", "")).clicked() { app.open(Tab::Device); }
+            ui.add_space(8.0);
         }
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            let mut on = app.snap.enabled;
-            if widgets::switch(ui, &mut on).changed() { app.send(Request::SetEnabled(on)); }
-            ui.label(RichText::new(if on { t("Effects on") } else { t("Effects off") }).color(pal().dim));
-        });
+        let mut on = app.snap.enabled;
+        if widgets::switch(ui, &mut on).changed() { app.send(Request::SetEnabled(on)); }
+        ui.label(RichText::new(if on { t("Effects on") } else { t("Effects off") }).font(semi(11.5)).color(pal().dim));
+        ui.add_space(12.0);
+    }));
+    ui.vertical_centered(|ui| {
         ui.add_space(14.0);
+        widgets::logo(ui, 30.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(14.0);
+            ui.label(RichText::new("Open").font(bold(14.0)));
+            ui.label(RichText::new("GG").font(bold(14.0)).color(theme::BRAND));
+        });
+        ui.add_space(10.0);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let tab = app.tab;
+        if nav_button(ui, tab == Tab::Mixer, Icon::Mixer, &t("Mixer")) { app.open(Tab::Mixer); }
+        if nav_button(ui, matches!(tab, Tab::Ch(c) if c != Channel::Mic), Icon::Wave, &t("Equalizer")) {
+            let c = if app.render_channels().contains(&app.last_eq) { app.last_eq } else { Channel::Game };
+            app.open(Tab::Ch(c));
+        }
+        if nav_button(ui, tab == Tab::Ch(Channel::Mic), Icon::Mic, &t("Microphone")) { app.open(Tab::Ch(Channel::Mic)); }
+        if nav_button(ui, tab == Tab::Device, Icon::Headphones, &t("Headset")) { app.open(Tab::Device); }
+        if nav_button(ui, matches!(tab, Tab::Settings | Tab::Hotkeys | Tab::About), Icon::Sliders, &t("Settings")) { app.open(Tab::Settings); }
+    });
+}
+
+/// Page title, its one-line explanation, the update pill (and `extra` controls) on the right, then the warnings.
+pub fn page_header(app: &mut App, ui: &mut Ui, title: &str, hint: &str, extra: impl FnOnce(&mut App, &mut Ui)) {
+    ui.allocate_ui_with_layout(vec2(ui.available_width(), 52.0), Layout::right_to_left(Align::Center), |ui| {
+        about::pill(app, ui);
+        extra(app, ui);
+        // The controls take their width first; the text wraps in what is left.
+        let width = ui.available_width() - 12.0;
+        ui.allocate_ui_with_layout(vec2(width, 52.0), Layout::top_down(Align::Min), |ui| {
+            ui.set_max_width(width);
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(RichText::new(title).font(bold(26.0)));
+            ui.add(egui::Label::new(RichText::new(hint).color(pal().dim)).wrap());
+        });
     });
     ui.add_space(14.0);
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        crate::widgets::logo(ui, 24.0);
-        ui.add_space(2.0);
-        ui.label(RichText::new("Open").font(bold(20.0)));
-        ui.add_space(-8.0);
-        ui.label(RichText::new("GG").font(bold(20.0)).color(crate::theme::BRAND));
-    });
-    ui.add_space(16.0);
-    let mut items: Vec<(Tab, Color32, String)> = vec![(Tab::Mixer, pal().accent, t("Mixer").into_owned())];
-    for &c in app.render_channels() {
-        let label = if app.snap.mode == Mode::Single { t("Equalizer").into_owned() } else { mixer::channel_name(c).into_owned() };
-        items.push((Tab::Ch(c), theme::channel(c), label));
-    }
-    items.push((Tab::Ch(Channel::Mic), theme::channel(Channel::Mic), t("Microphone").into_owned()));
-    items.push((Tab::Device, pal().dim, t("Headset").into_owned()));
-    items.push((Tab::Settings, pal().dim, t("Settings").into_owned()));
-    for (tab, color, label) in items {
-        if nav_button(ui, app.tab == tab, color, &label) { app.open(tab); }
-    }
+    banners(app, ui);
 }
 
 /// Warnings with an action where there is one; dismissible for this session.
 fn banners(app: &mut App, ui: &mut Ui) {
     let ws: Vec<String> = app.snap.warnings.iter().filter(|w| !app.dismissed.contains(w)).cloned().collect();
     for w in ws {
-        Frame::new().fill(pal().warn.gamma_multiply(0.16)).corner_radius(CornerRadius::same(8)).inner_margin(10).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(format!("⚠  {w}")).color(pal().warn));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("✕").clicked() { app.dismissed.push(w.clone()); }
-                    if app.snap.driver.backend == ogg_core::ipc::Backend::Missing && ui.small_button(t("Set up driver")).clicked() {
-                        app.setup = Some(setup::Wizard::only(setup::Step::Driver));
-                    }
-                });
-            });
+        banner(ui, pal().warn, &w, |ui| {
+            if ui.button("✕").clicked() { app.dismissed.push(w.clone()); }
+            if app.snap.driver.backend == ogg_core::ipc::Backend::Missing && ui.button(t("Set up driver")).clicked() {
+                app.setup = Some(setup::Wizard::only(setup::Step::Driver));
+            }
         });
-        ui.add_space(6.0);
     }
     if app.client.is_none() {
-        Frame::new().fill(pal().danger.gamma_multiply(0.16)).corner_radius(CornerRadius::same(8)).inner_margin(10).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(t("The OpenGG engine is not running.")).color(pal().danger));
-                if ui.button(t("Start it")).clicked() { app.client = Client::connect(); app.poll(true); }
+        banner(ui, pal().danger, &t("The OpenGG engine is not running."), |ui| {
+            if ui.button(t("Start it")).clicked() { app.client = Client::connect(); app.poll(true); }
+        });
+    }
+}
+
+fn banner(ui: &mut Ui, color: Color32, text: &str, actions: impl FnOnce(&mut Ui)) {
+    Frame::new().fill(theme::soft(color)).stroke(egui::Stroke::new(1.0, color)).corner_radius(CornerRadius::same(18)).inner_margin(egui::Margin::symmetric(18, 8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), egui::Sense::hover());
+            widgets::paint_icon(ui.painter(), r.center(), 20.0, Icon::Warning, color);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                actions(ui);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(egui::Label::new(RichText::new(text).color(pal().text)).wrap()));
             });
         });
-        ui.add_space(6.0);
-    }
+    });
+    ui.add_space(10.0);
 }
 
 fn overlays(app: &mut App, ctx: &egui::Context) {
@@ -434,7 +460,9 @@ impl eframe::App for App {
             if let Some(Reply::Meters(m)) = self.call(Request::Meters) {
                 for (v, n) in self.meters.iter_mut().zip(m) { *v = n.max(*v * 0.85); }
             }
-            ctx.request_repaint_after(Duration::from_millis(33));
+            // In silence the meters have nothing to move: draw a third as often.
+            let quiet = self.meters.iter().all(|m| *m < 0.001);
+            ctx.request_repaint_after(Duration::from_millis(if quiet { 100 } else { 33 }));
         } else {
             ctx.request_repaint_after(Duration::from_millis(700));
         }
@@ -442,25 +470,25 @@ impl eframe::App for App {
         let custom = !self.snap.settings.native_titlebar;
         if custom { titlebar_drag(ui); }
         if self.setup.is_some() {
-            egui::CentralPanel::default().frame(Frame::new().fill(pal().bg).inner_margin(0)).show(ui, |ui| setup::show(self, ui));
+            setup::show(self, ui);
             if custom { window_buttons(&ctx); }
             overlays(self, &ctx);
             return;
         }
-        egui::Panel::left("nav").exact_size(220.0).resizable(false).show_separator_line(false)
-            .frame(Frame::new().fill(pal().sidebar).inner_margin(egui::Margin::symmetric(12, 0)))
-            .show(ui, |ui| sidebar(self, ui));
+        egui::Panel::left("nav").exact_size(104.0).resizable(false).show_separator_line(false)
+            .frame(Frame::new().fill(pal().sidebar))
+            .show(ui, |ui| rail(self, ui));
         // With the built-in title bar the page starts below its strip, so nothing on it sits under the window buttons.
-        let top = if custom { TITLEBAR as i8 } else { 20 };
-        egui::CentralPanel::default().frame(Frame::new().fill(pal().bg).inner_margin(egui::Margin { left: 20, right: 20, top, bottom: 20 })).show(ui, |ui| {
-            about::pill(self, ui);
-            banners(self, ui);
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match self.tab {
-                Tab::Mixer => mixer::show(self, ui),
-                Tab::Ch(c) => eq::show(self, ui, c),
-                Tab::Device => device::show(self, ui),
-                Tab::Settings => settings::show(self, ui),
-                Tab::About => about::show(self, ui),
+        let top = if custom { TITLEBAR as i8 + 8 } else { 20 };
+        egui::CentralPanel::default().frame(Frame::new().fill(pal().bg).inner_margin(egui::Margin { left: 12, right: 24, top, bottom: 0 })).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink(false).id_salt(("page", std::mem::discriminant(&self.tab))).show(ui, |ui| {
+                match self.tab {
+                    Tab::Mixer => mixer::show(self, ui),
+                    Tab::Ch(c) => eq::show(self, ui, c),
+                    Tab::Device => device::show(self, ui),
+                    Tab::Settings | Tab::Hotkeys | Tab::About => settings::show(self, ui),
+                }
+                ui.add_space(20.0);
             });
         });
         if custom { window_buttons(&ctx); }

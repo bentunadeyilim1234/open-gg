@@ -954,3 +954,132 @@ msgstr "Sonar presetleri içe aktarıldı, %{n} tanesi okunamadı"
 
 msgid "Audio gaps since OpenGG started: %{n}"
 msgstr "OpenGG başladığından beri ses kesintisi: %{n}"
+
+msgid "%{n} bands active"
+msgstr "%{n} bant etkin"
+
+msgid "%{n} hotkeys"
+msgstr "%{n} kısayol"
+
+msgid "%{n}%"
+msgstr "%%{n}"
+
+msgid "All presets"
+msgstr "Tüm presetler"
+
+msgid "All sound"
+msgstr "Tüm ses"
+
+msgid "Balance between game and chat"
+msgstr "Oyun ile sohbet arasındaki denge"
+
+msgid "Band"
+msgstr "Bant"
+
+msgid "Center"
+msgstr "Ortala"
+
+msgid "Control OpenGG without opening the window while you play."
+msgstr "Oyundayken pencereyi açmadan yönetin."
+
+msgid "De-esser, compressor, presence"
+msgstr "De-esser, kompresör, presence"
+
+msgid "Detailed"
+msgstr "Ayrıntılı"
+
+msgid "Devices"
+msgstr "Cihazlar"
+
+msgid "Drag apps between cards to route them. Master = apps on the Windows default device."
+msgstr "Yönlendirmek için uygulamaları kartlar arasında sürükleyin. Ana = Windows varsayılan cihazındaki uygulamalar."
+
+msgid "Driver"
+msgstr "Sürücü"
+
+msgid "Edit"
+msgstr "Düzenle"
+
+msgid "Favorites"
+msgstr "Favoriler"
+
+msgid "Fine tuning"
+msgstr "İnce ayar"
+
+msgid "General"
+msgstr "Genel"
+
+msgid "Hear yourself"
+msgstr "Kendini duy"
+
+msgid "Hotkeys and sounds"
+msgstr "Kısayollar ve sesler"
+
+msgid "How much of your own voice you hear"
+msgstr "Konuşurken kendi sesinizi ne kadar duyacağınız"
+
+msgid "Keyboard, fans, people in the room"
+msgstr "Klavye, fan, odadaki insanlar"
+
+msgid "Language, look, startup and driver."
+msgstr "Dil, görünüm, başlangıç ve sürücü."
+
+msgid "Language, theme, startup, driver"
+msgstr "Dil, tema, başlangıç, sürücü"
+
+msgid "Look"
+msgstr "Görünüm"
+
+msgid "Mode"
+msgstr "Mod"
+
+msgid "More"
+msgstr "Diğer"
+
+msgid "Muted"
+msgstr "Sessizde"
+
+msgid "Next band"
+msgstr "Sonraki bant"
+
+msgid "Noise cancelling"
+msgstr "Gürültü engelleme"
+
+msgid "Open"
+msgstr "Aç"
+
+msgid "Pick a level. Listen to yourself while you talk and decide."
+msgstr "Bir seviye seçin. Konuşurken kendinizi dinleyip karar verin."
+
+msgid "Pick a preset first, then fine-tune if you like."
+msgstr "Önce bir preset seçin, sonra isterseniz ince ayar yapın."
+
+msgid "Previous band"
+msgstr "Önceki bant"
+
+msgid "Ready"
+msgstr "Hazırsınız"
+
+msgid "Simple"
+msgstr "Basit"
+
+msgid "The line is the noise gate's threshold."
+msgstr "Çizgi, gürültü kapısının eşiğidir."
+
+msgid "The volume of everything you hear"
+msgstr "Duyduğunuz her şeyin sesi"
+
+msgid "Updates and about"
+msgstr "Güncellemeler ve hakkında"
+
+msgid "Version, links and legal information."
+msgstr "Sürüm, bağlantılar ve yasal bilgiler."
+
+msgid "Welcome"
+msgstr "Hoş geldiniz"
+
+msgid "v%{version} is ready"
+msgstr "v%{version} hazır"
+
+msgid "%{n} min"
+msgstr "%{n} dk"

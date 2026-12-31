@@ -35,13 +35,16 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
 
 ## Screenshots
 
-| Mixer | Equalizer |
-|---|---|
-| ![Mixer](docs/screenshots/mixer.png) | ![Equalizer](docs/screenshots/equalizer.png) |
-| **Microphone** | **Headset** |
-| ![Microphone](docs/screenshots/microphone.png) | ![Headset](docs/screenshots/headset.png) |
-| **Settings** | **Setup: choosing a driver** |
-| ![Settings](docs/screenshots/settings.png) | ![Setup](docs/screenshots/setup-driver.png) |
+| | Light | Dark |
+|---|---|---|
+| **Mixer** | ![Mixer, light theme](docs/screenshots/mixer-light.png) | ![Mixer, dark theme](docs/screenshots/mixer-dark.png) |
+| **Equalizer** | ![Equalizer, light theme](docs/screenshots/equalizer-light.png) | ![Equalizer, dark theme](docs/screenshots/equalizer-dark.png) |
+| **Microphone** | ![Microphone, light theme](docs/screenshots/microphone-light.png) | ![Microphone, dark theme](docs/screenshots/microphone-dark.png) |
+| **Headset** | ![Headset, light theme](docs/screenshots/headset-light.png) | ![Headset, dark theme](docs/screenshots/headset-dark.png) |
+| **Settings** | ![Settings, light theme](docs/screenshots/settings-light.png) | ![Settings, dark theme](docs/screenshots/settings-dark.png) |
+| **Setup: choosing a driver** | ![Setup: choosing a driver, light theme](docs/screenshots/setup-driver-light.png) | ![Setup: choosing a driver, dark theme](docs/screenshots/setup-driver-dark.png) |
+
+Taken with sample data.
 
 ## Status
 
@@ -66,7 +69,7 @@ over 30 s; memory is private bytes summed over all of the app's processes.
 
 | | SteelSeries GG (Sonar on) | OpenGG |
 |---|---|---|
-| Install size | 1.3 GB | 52 MB (two exes) |
+| Install size | 1.3 GB | 53 MB (two exes) |
 | Processes, in the tray / window open | 5 / 13 | 1 / 2 |
 | Memory, in the tray | 341 MB | 25 MB |
 | Memory, window open | 839 MB | 117 MB |
@@ -113,12 +116,13 @@ cargo build --workspace --release
 .\target\release\open-gg-engine.exe
 ```
 
-Every push to `main` builds a release on GitHub Actions: the version is the workspace version's major.minor
+Every push to `main` tests and builds a release on GitHub Actions: the version is the workspace version's major.minor
 plus the build number (`0.1.<run>`), and the zip is attached to a `v0.1.<run>` release with notes generated
 from the commits. The app's update check finds it from there.
 
-For day-to-day work use the `fast` profile: the same optimizations without whole-program LTO, so a rebuild
-after a small change takes seconds instead of minutes. Releases and CI's `Build` step use `release`.
+For day-to-day work use the `fast` profile: the same optimizations without LTO, so a rebuild after a small
+change takes seconds instead of minutes. CI tests and builds pull requests with it; releases use `release`
+(thin LTO).
 
 ```powershell
 cargo build --workspace --profile fast

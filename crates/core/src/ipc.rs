@@ -53,7 +53,7 @@ pub struct AppSettings {
 }
 impl Default for AppSettings {
     fn default() -> Self {
-        Self { language: "system".into(), theme: "dark".into(), autostart: false, keep_window_warm: true, native_titlebar: false, hotkeys: true, low_battery_alert: true, mic_monitor: false, setup_done: false,
+        Self { language: "system".into(), theme: "light".into(), autostart: false, keep_window_warm: true, native_titlebar: false, hotkeys: true, low_battery_alert: true, mic_monitor: false, setup_done: false,
                bindings: crate::hotkey::default_bindings(), sounds: true, sound_on: 0, sound_off: 1, sound_volume: 1, backend: BackendPref::Auto,
                check_updates: true, skipped_version: String::new() }
     }
