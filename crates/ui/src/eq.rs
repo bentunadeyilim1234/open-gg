@@ -5,7 +5,7 @@ use crate::setup::{apply_noise, noise_options, Noise};
 use crate::theme::{bold, channel, on_fill, pal, semi, soft};
 use crate::widgets::*;
 use crate::{App, Tab};
-use egui::{vec2, Align, CornerRadius, Frame, Layout, RichText, Stroke, Ui};
+use egui::{vec2, Align, CornerRadius, Layout, RichText, Stroke, Ui};
 use ogg_core::i18n::t;
 use ogg_core::ipc::{DenoiserKind, PresetSummary, Reply, Request};
 use ogg_core::{Channel, FilterType, PresetData, SmartVolume, Toggle};
@@ -58,7 +58,7 @@ fn star(ui: &mut Ui, on: bool) -> bool {
 
 /// "Save as" and "⋯" for the selected preset.
 fn preset_actions(app: &mut App, ui: &mut Ui, c: Channel, id: &str, name: &str) {
-    if ui.add(egui::Button::new(t("Save as")).min_size(vec2(0.0, 34.0))).clicked() { app.naming = Some((true, format!("{name} ({})", t("copy")))); }
+    if styled(ui, &t("Save as"), Look::Plain, false, vec2(0.0, 34.0)).clicked() { app.naming = Some((true, format!("{name} ({})", t("copy")))); }
     preset_menu(app, ui, c, id, name);
 }
 
@@ -74,22 +74,24 @@ fn preset_list(app: &mut App, ui: &mut Ui, c: Channel) {
                 let group: Vec<_> = found.iter().filter(|p| p.favorite == fav).collect();
                 if group.is_empty() { continue; }
                 ui.add_space(4.0);
-                ui.label(RichText::new(title).font(semi(12.5)).color(pal().dim));
+                ui.label(RichText::new(title).font(semi(13.0)).color(pal().dim));
                 for p in group {
                     let sel = Some(&p.id) == cur.as_ref();
-                    let frame = Frame::new().fill(if sel { soft(pal().accent) } else { pal().panel })
-                        .stroke(Stroke::new(1.5, if sel { pal().accent } else { pal().panel })).corner_radius(CornerRadius::same(14)).inner_margin(egui::Margin::symmetric(8, 3));
-                    frame.show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.allocate_ui_with_layout(vec2(ui.available_width(), 34.0), Layout::right_to_left(Align::Center), |ui| {
-                            if star(ui, p.favorite) { app.send(Request::SetFavorite { id: p.id.clone(), favorite: !p.favorite }); }
-                            if sel { let (r, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover()); paint_icon(ui.painter(), r.center(), 16.0, Icon::Check, pal().accent); }
-                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                let name = egui::Button::new(RichText::new(&p.name).font(semi(13.5))).frame(false).truncate();
-                                if ui.add(name).clicked() && !sel { app.send(Request::SelectPreset { channel: c, id: p.id.clone() }); }
-                            });
-                        });
-                    });
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), egui::Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, sel, &p.name));
+                    let on = fade(ui, egui::Id::unique(("preset", &p.id)), sel);
+                    let fill = shade(ui, &resp, pal().panel, pal().text).lerp_to_gamma(soft(pal().accent), on);
+                    let edge = fill.lerp_to_gamma(pal().accent, on);
+                    ui.painter().rect(r, CornerRadius::same(14), fill, Stroke::new(1.5, edge), egui::StrokeKind::Inside);
+                    let mut job = egui::text::LayoutJob::simple_singleline(p.name.clone(), semi(14.0), pal().text);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 72.0);
+                    let name = ui.painter().layout_job(job);
+                    ui.painter().galley(egui::pos2(r.min.x + 10.0, r.center().y - name.size().y / 2.0), name, pal().text);
+                    if sel { paint_icon(ui.painter(), egui::pos2(r.max.x - 48.0, r.center().y), 16.0, Icon::Check, pal().accent); }
+                    if resp.clicked() && !sel { app.send(Request::SelectPreset { channel: c, id: p.id.clone() }); }
+                    let at = egui::Rect::from_center_size(egui::pos2(r.max.x - 20.0, r.center().y), vec2(32.0, 32.0));
+                    // A child ui, so the star neither moves the list cursor nor shrinks the row gap.
+                    if star(&mut ui.new_child(egui::UiBuilder::new().max_rect(at)), p.favorite) { app.send(Request::SetFavorite { id: p.id.clone(), favorite: !p.favorite }); }
                 }
             }
         });
@@ -125,8 +127,7 @@ fn preset_row(app: &mut App, ui: &mut Ui, c: Channel) {
 
 /// A/B: hold to hear the channel without effects. Only the button's own press and release count: the hotkey sets bypass too.
 fn ab_button(app: &mut App, ui: &mut Ui) {
-    let b = egui::Button::new(RichText::new(t("Hold for A/B")).font(semi(13.5))).selected(app.snap.bypass).stroke(Stroke::new(1.5, pal().accent)).min_size(vec2(150.0, 38.0));
-    let r = ui.add(b).on_hover_text(t("Hold to hear without effects, release to hear them again"));
+    let r = styled(ui, &t("Hold for A/B"), Look::Outline(pal().accent), app.snap.bypass, vec2(150.0, 38.0)).on_hover_text(t("Hold to hear without effects, release to hear them again"));
     let down = r.is_pointer_button_down_on();
     if down != app.ab_held { app.ab_held = down; app.snap.bypass = down; app.call(Request::Bypass(down)); }
 }
@@ -141,15 +142,8 @@ fn toggle_slider(app: &mut App, ui: &mut Ui, label: &str, hint: &str, get: fn(&m
     ui.horizontal(|ui| {
         ui.set_min_height(40.0);
         let width = ui.available_width();
-        changed |= switch(ui, &mut tg.enabled).changed();
         let label_w = (width * 0.42).min(230.0);
-        ui.allocate_ui_with_layout(vec2(label_w, 36.0), Layout::top_down(Align::Min), |ui| {
-            ui.set_width(label_w);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            if hint.is_empty() { ui.add_space(8.0); }
-            ui.add(egui::Label::new(RichText::new(label).font(semi(13.5))).truncate());
-            if !hint.is_empty() { ui.add(egui::Label::new(RichText::new(hint).small().color(pal().dim)).truncate()); }
-        });
+        changed |= switch_row(ui, &mut tg.enabled, label, hint, Some(label_w)).changed();
         let w = (ui.available_width() - 56.0).max(60.0);
         ui.add_enabled_ui(tg.enabled, |ui| {
             changed |= slider(ui, &mut tg.value, range.clone(), if pct { 0.01 } else { 1.0 }, w, pal().accent, label).changed();
@@ -180,7 +174,7 @@ fn incoming_voices(app: &mut App, ui: &mut Ui) {
         ui.add_enabled_ui(false, |ui| { ui.label(t("Echo cancellation (AEC) — coming later")); });
         ui.separator();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(t("AI model")).font(semi(13.5))).on_hover_text(t("Used by ClearCast AI. Loaded only while it is switched on."));
+            ui.label(RichText::new(t("AI model")).font(semi(14.0))).on_hover_text(t("Used by ClearCast AI. Loaded only while it is switched on."));
             let cur = (app.snap.denoiser == DenoiserKind::DeepFilter) as usize;
             if let Some(i) = segmented(ui, &["RNNoise".into(), "DeepFilterNet3".into()], Some(cur)) {
                 app.send(Request::SetDenoiser(if i == 0 { DenoiserKind::Rnnoise } else { DenoiserKind::DeepFilter }));
@@ -204,8 +198,7 @@ fn noise_level(d: &PresetData, model: DenoiserKind) -> Option<Noise> {
 
 /// A big either-or card with a radio mark; returns true when clicked.
 pub fn choice(ui: &mut Ui, selected: bool, title: &str, body: &str, width: f32, height: f32) -> bool {
-    let frame = Frame::new().fill(if selected { soft(pal().accent) } else { pal().panel }).stroke(Stroke::new(2.0, if selected { pal().accent } else { pal().panel })).corner_radius(CornerRadius::same(18)).inner_margin(16);
-    let r = frame.show(ui, |ui| {
+    let r = card_button(ui, ui.scope_id().with(("choice", title)), selected, pal().panel, 18, 16.0, |ui| {
         ui.vertical(|ui| {
             ui.set_width(width);
             ui.set_min_height(height);
@@ -219,10 +212,8 @@ pub fn choice(ui: &mut Ui, selected: bool, title: &str, body: &str, width: f32, 
             });
             ui.add(egui::Label::new(RichText::new(body).small().color(pal().dim)).wrap());
         });
-    }).response;
-    let r = r.interact(egui::Sense::click());
+    });
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, title));
-    if r.has_focus() { ui.painter().rect_stroke(r.rect.expand(2.0), CornerRadius::same(20), Stroke::new(1.5, pal().text), egui::StrokeKind::Outside); }
     r.clicked()
 }
 
@@ -247,8 +238,7 @@ fn microphone(app: &mut App, ui: &mut Ui) {
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let mut on = app.snap.settings.mic_monitor;
-                ui.label(RichText::new(t("Hear yourself (mic monitor)")).font(semi(13.5)));
-                if switch(ui, &mut on).changed() { app.set_settings(|s| s.mic_monitor = on); }
+                if switch_row(ui, &mut on, &t("Hear yourself (mic monitor)"), "", None).changed() { app.set_settings(|s| s.mic_monitor = on); }
             });
         });
         level_meter(ui, app.meters[5], gate, channel(Channel::Mic));
@@ -262,11 +252,11 @@ fn microphone(app: &mut App, ui: &mut Ui) {
             let ui = &mut cols[1];
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(t("Parametric equalizer")).font(semi(13.5)));
+                    ui.label(RichText::new(t("Parametric equalizer")).font(semi(14.0)));
                     ui.label(RichText::new(t("%{n} bands active").replace("%{n}", &bands.to_string())).small().color(pal().dim));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button(if app.mic_eq { t("Close") } else { t("Open") }).clicked() { app.mic_eq = !app.mic_eq; }
+                    if button(ui, if app.mic_eq { t("Close") } else { t("Open") }).clicked() { app.mic_eq = !app.mic_eq; }
                 });
             });
         });
@@ -338,7 +328,7 @@ fn eq_card(app: &mut App, ui: &mut Ui) {
             ui.label(RichText::new(t("Parametric equalizer")).font(bold(15.0)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(i) = segmented(ui, &[t("Simple"), t("Detailed")], Some(app.detail as usize)) { app.detail = i == 1; }
-                if ui.button(t("Flatten")).on_hover_text(t("Set every band to 0 dB")).clicked() { flatten = true; }
+                if button(ui, t("Flatten")).on_hover_text(t("Set every band to 0 dB")).clicked() { flatten = true; }
             });
         });
         ui.add_space(6.0);
@@ -369,7 +359,7 @@ fn quick_settings(app: &mut App, ui: &mut Ui, c: Channel) {
             toggle_slider(app, ui, &t("Treble boost"), "", |d| &mut d.treble_boost_state, 0.0..=12.0, " dB", 3.0);
             if let Some(p) = &app.preset {
                 let mut g = p.data.general_gain.unwrap_or(0.0);
-                ui.label(RichText::new(t("Overall gain")).font(semi(13.5)));
+                ui.label(RichText::new(t("Overall gain")).font(semi(14.0)));
                 ui.horizontal(|ui| {
                     let w = (ui.available_width() - 62.0).max(60.0);
                     if slider(ui, &mut g, -12.0..=12.0, 0.5, w, pal().accent, &t("Overall gain")).changed() { app.edit(|d| d.general_gain = Some(g)); }
@@ -383,10 +373,7 @@ fn quick_settings(app: &mut App, ui: &mut Ui, c: Channel) {
             if let Some(p) = &app.preset {
                 let mut sv = p.data.smart_volume.clone().unwrap_or(SmartVolume { enabled: false, volume_level: 0.5, loudness: "balanced".into() });
                 let mut ch = false;
-                ui.horizontal(|ui| {
-                    ch |= switch(ui, &mut sv.enabled).changed();
-                    ui.label(RichText::new(t("Smart volume")).font(semi(13.5)));
-                });
+                ch |= switch_row(ui, &mut sv.enabled, &t("Smart volume"), "", None).changed();
                 ui.add_enabled_ui(sv.enabled, |ui| {
                     let cur = ["quiet", "balanced", "loud"].iter().position(|k| *k == sv.loudness);
                     if let Some(i) = segmented(ui, &[t("Quiet"), t("Balanced"), t("Loud")], cur) { sv.loudness = ["quiet", "balanced", "loud"][i].into(); ch = true; }
@@ -397,14 +384,7 @@ fn quick_settings(app: &mut App, ui: &mut Ui, c: Channel) {
                 if let Some(p) = &app.preset {
                     let mut s = p.data.virtual_surround_state.unwrap_or(false);
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        if switch(ui, &mut s).changed() { app.edit(|d| d.virtual_surround_state = Some(s)); }
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.label(RichText::new(t("Virtual surround 7.1")).font(semi(13.5)));
-                            ui.label(RichText::new(t("When the game outputs 7.1")).small().color(pal().dim));
-                        });
-                    });
+                    if switch_row(ui, &mut s, &t("Virtual surround 7.1"), &t("When the game outputs 7.1"), None).changed() { app.edit(|d| d.virtual_surround_state = Some(s)); }
                 }
             }
         });
@@ -418,12 +398,14 @@ fn channel_pills(app: &mut App, ui: &mut Ui, c: Channel) {
     ui.horizontal(|ui| {
         for k in all {
             let on = k == c;
-            let (fill, ink) = if on { (pal().text, on_fill(pal().text)) } else { (pal().panel, pal().text) };
+            let sel = fade(ui, egui::Id::unique(("pill", k as u8)), on);
+            let ink = pal().text.lerp_to_gamma(on_fill(pal().text), sel);
             let label = if k == Channel::Game && app.render_channels().len() == 1 { t("All sound") } else { channel_name(k) };
             let galley = ui.painter().layout_no_wrap(label.to_string(), semi(14.0), ink);
             let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + 50.0, 38.0), egui::Sense::click());
             resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label.as_ref()));
-            ui.painter().rect(r, CornerRadius::same(19), fill, Stroke::new(1.0, if on || resp.hovered() || resp.has_focus() { pal().dim } else { pal().line }), egui::StrokeKind::Inside);
+            let fill = shade(ui, &resp, pal().panel, pal().text).lerp_to_gamma(pal().text, sel);
+            ui.painter().rect(r, CornerRadius::same(19), fill, Stroke::new(1.0, pal().line.lerp_to_gamma(pal().dim, sel)), egui::StrokeKind::Inside);
             paint_icon(ui.painter(), egui::pos2(r.min.x + 22.0, r.center().y), 16.0, channel_icon(k), if on { ink } else { channel(k) });
             ui.painter().galley(egui::pos2(r.min.x + 36.0, r.center().y - galley.size().y / 2.0), galley, ink);
             if resp.clicked() { app.open(Tab::Ch(k)); }

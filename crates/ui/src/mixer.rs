@@ -1,5 +1,5 @@
 //! Mixer: ChatMix on top, then a card per channel (volume, meter, mute, preset, apps).
-use crate::theme::{bold, channel, pal, semi, soft};
+use crate::theme::{bold, channel, pal, semi};
 use crate::widgets::*;
 use crate::{App, Tab};
 use egui::{vec2, Align, Color32, CornerRadius, Frame, Layout, RichText, Stroke, Ui};
@@ -45,7 +45,7 @@ fn channel_card(app: &mut App, ui: &mut Ui, ch: Option<Channel>, width: f32) {
                     ui.horizontal(|ui| {
                         let room = ui.available_width() > 190.0;
                         ui.add(egui::Label::new(RichText::new(title.as_ref()).font(bold(17.0))).truncate());
-                        if ch == Some(Channel::Game) && room { ui.label(RichText::new(t("Windows default")).font(semi(11.5)).color(pal().dim)); }
+                        if ch == Some(Channel::Game) && room { ui.label(RichText::new(t("Windows default")).font(semi(12.0)).color(pal().dim)); }
                     });
                     ui.add(egui::Label::new(RichText::new(sub).small().color(pal().dim)).truncate()).on_hover_text(t("Change it on the Headset page"));
                 });
@@ -74,11 +74,8 @@ fn channel_card(app: &mut App, ui: &mut Ui, ch: Option<Channel>, width: f32) {
             Some(c) => { preset_row(app, ui, c, st.preset_id.as_deref()); }
         }
         if ch == Some(Channel::Mic) {
-            ui.horizontal(|ui| {
-                let mut on = app.snap.settings.mic_monitor;
-                if switch(ui, &mut on).changed() { app.set_settings(|s| s.mic_monitor = on); }
-                ui.label(RichText::new(t("Hear yourself")).font(semi(13.5)));
-            });
+            let mut on = app.snap.settings.mic_monitor;
+            if switch_row(ui, &mut on, &t("Hear yourself"), "", None).changed() { app.set_settings(|s| s.mic_monitor = on); }
         }
         // Apps: drag a chip onto another card to route it (multi mode only).
         if app.snap.mode == Mode::Multi && ch != Some(Channel::Mic) {
@@ -129,7 +126,7 @@ fn preset_row(app: &mut App, ui: &mut Ui, c: Channel, current: Option<&str>) {
                 if ui.selectable_label(Some(id.as_str()) == current, n).clicked() { app.send(Request::SelectPreset { channel: c, id: id.clone() }); }
             }
         });
-        if ui.add(egui::Button::new(RichText::new(edit).font(semi(14.0)).color(pal().accent)).fill(soft(pal().accent)).stroke(Stroke::NONE)).on_hover_text(t("Edit preset")).clicked() { app.open(Tab::Ch(c)); }
+        if styled(ui, &edit, Look::Soft, false, vec2(edit_w, 32.0)).on_hover_text(t("Edit preset")).clicked() { app.open(Tab::Ch(c)); }
     });
 }
 
@@ -162,7 +159,7 @@ fn chatmix(app: &mut App, ui: &mut Ui) {
             });
             side(ui, Channel::Chat);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t("Center")).clicked() { v = 0.0; changed = true; }
+                if button(ui, t("Center")).clicked() { v = 0.0; changed = true; }
             });
             if changed { app.snap.chatmix = v as f32; app.call(Request::SetChatmix(v as f32)); }
         });

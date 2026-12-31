@@ -81,7 +81,7 @@ fn driver(app: &mut App, ui: &mut Ui, w: &mut Wizard) {
                     ui.separator();
                     ui.horizontal_top(|ui| {
                         ui.allocate_ui_with_layout(vec2(cw * 0.36, 18.0), Layout::top_down(Align::Min), |ui| { ui.set_width(cw * 0.36); ui.add(egui::Label::new(RichText::new(what.as_ref()).small().color(pal().dim)).wrap()); });
-                        ui.add(egui::Label::new(RichText::new(if sonar { a.as_ref() } else { b.as_ref() }).font(semi(12.5))).wrap());
+                        ui.add(egui::Label::new(RichText::new(if sonar { a.as_ref() } else { b.as_ref() }).font(semi(13.0))).wrap());
                     });
                 }
                 ui.add_space(6.0);
@@ -95,7 +95,7 @@ fn sonar_actions(app: &mut App, ui: &mut Ui, w: &mut Wizard, d: &ogg_core::ipc::
     if d.sonar_present {
         if d.gg_driver && !d.local_copy {
             ui.add(egui::Label::new(t("Keep a copy of the driver so you can uninstall SteelSeries GG later and still reinstall it.")).wrap());
-            if ui.button(t("Keep a local copy")).clicked() && app.send(Request::KeepVadCopy) { app.toast(t("Driver copy saved")); }
+            if button(ui, t("Keep a local copy")).clicked() && app.send(Request::KeepVadCopy) { app.toast(t("Driver copy saved")); }
         }
     } else if d.gg_driver || d.local_copy {
         ui.add(egui::Label::new(RichText::new(t("Windows will ask for administrator rights.")).color(pal().dim)).wrap());
@@ -104,7 +104,7 @@ fn sonar_actions(app: &mut App, ui: &mut Ui, w: &mut Wizard, d: &ogg_core::ipc::
             if app.installing.is_some() { ui.add(egui::Spinner::new()); }
         });
     } else {
-        if ui.selectable_label(w.guide, t("Show the steps")).clicked() { w.guide = !w.guide; }
+        if styled(ui, &t("Show the steps"), Look::Plain, w.guide, vec2(0.0, 32.0)).clicked() { w.guide = !w.guide; }
         if w.guide {
             for (i, s) in [
                 t("Install SteelSeries GG from steelseries.com and start it once (the Sonar driver is installed with it)."),
@@ -118,7 +118,7 @@ fn sonar_actions(app: &mut App, ui: &mut Ui, w: &mut Wizard, d: &ogg_core::ipc::
 
 fn vb_actions(ui: &mut Ui, w: &mut Wizard, d: &ogg_core::ipc::DriverStatus) {
     ui.horizontal(|ui| {
-        if !d.vb_present && ui.selectable_label(w.vb_guide, t("Show the steps")).clicked() { w.vb_guide = !w.vb_guide; }
+        if !d.vb_present && styled(ui, &t("Show the steps"), Look::Plain, w.vb_guide, vec2(0.0, 32.0)).clicked() { w.vb_guide = !w.vb_guide; }
         ui.hyperlink_to("vb-audio.com/Cable", "https://vb-audio.com/Cable/");
     });
     if w.vb_guide && !d.vb_present {
@@ -199,11 +199,8 @@ fn noise(app: &mut App, ui: &mut Ui, w: &mut Wizard) {
     }
     ui.add_space(12.0);
     card(ui, |ui| {
-        ui.horizontal(|ui| {
-            let mut on = app.snap.settings.mic_monitor;
-            if switch(ui, &mut on).changed() { app.set_settings(|s| s.mic_monitor = on); }
-            ui.label(RichText::new(t("Hear yourself while you choose (mic monitor)")).font(semi(13.5)));
-        });
+        let mut on = app.snap.settings.mic_monitor;
+        if switch_row(ui, &mut on, &t("Hear yourself while you choose (mic monitor)"), "", None).changed() { app.set_settings(|s| s.mic_monitor = on); }
         level_meter(ui, app.meters[5], None, channel(Channel::Mic));
     });
 }
@@ -217,10 +214,7 @@ fn look(app: &mut App, ui: &mut Ui) {
         for (label, get) in [(t("Start with Windows"), (|s| &mut s.autostart) as fn(&mut ogg_core::ipc::AppSettings) -> &mut bool),
                              (t("Keep the window ready for instant opening"), |s| &mut s.keep_window_warm)] {
             let mut v = *get(&mut app.snap.settings.clone());
-            ui.horizontal(|ui| {
-                if switch(ui, &mut v).changed() { app.set_settings(|s| *get(s) = v); }
-                ui.label(RichText::new(label).font(semi(13.5)));
-            });
+            if switch_row(ui, &mut v, &label, "", None).changed() { app.set_settings(|s| *get(s) = v); }
         }
     });
 }
@@ -268,12 +262,13 @@ fn steps(ui: &mut Ui, current: usize, only: bool, skip: &mut bool) -> Option<Ste
         let on = k == current;
         let color = if on { pal().text } else { ink };
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name.as_ref()));
-        if on { ui.painter().rect_filled(r, CornerRadius::same(16), pal().panel); }
-        else if resp.hovered() || resp.has_focus() { ui.painter().rect_filled(r, CornerRadius::same(16), ink.gamma_multiply(0.1)); }
+        let sel = fade(ui, resp.id.with("selected"), on);
+        let idle = shade(ui, &resp, pal().accent, ink);
+        ui.painter().rect_filled(r, CornerRadius::same(16), idle.lerp_to_gamma(pal().panel, sel));
         let c = egui::pos2(r.min.x + 24.0, r.center().y);
         ui.painter().circle_stroke(c, 11.0, Stroke::new(1.5, color));
         if k < current { paint_icon(ui.painter(), c, 14.0, Icon::Check, color); }
-        else { ui.painter().text(c, egui::Align2::CENTER_CENTER, k + 1, bold(11.5), color); }
+        else { ui.painter().text(c, egui::Align2::CENTER_CENTER, k + 1, bold(12.0), color); }
         ui.painter().text(egui::pos2(r.min.x + 48.0, r.center().y), egui::Align2::LEFT_CENTER, name.as_ref(), semi(14.0), color);
         // Only back: later steps build on the earlier ones.
         if resp.clicked() && k < current { go = Some(STEPS[k]); }
@@ -304,7 +299,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         });
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if !w.only && i > 0 && ui.button(t("Back")).clicked() { w.step = STEPS[i - 1]; }
+            if !w.only && i > 0 && button(ui, t("Back")).clicked() { w.step = STEPS[i - 1]; }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let last = w.only || i + 1 == STEPS.len();
                 let label = if w.only { t("Done") } else if last { t("Finish") } else { t("Next") };
