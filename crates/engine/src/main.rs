@@ -220,7 +220,7 @@ fn main() {
             if s.charging || s.battery > 20 { battery_warned = false; }
             else if s.battery <= 15 && !battery_warned && snap.settings.low_battery_alert {
                 battery_warned = true;
-                if notifier.is_none() { notifier = fastframe_notifications::Client::new(fastframe_notifications::App::new("OpenGG", "OpenGG")).ok(); }
+                if notifier.is_none() { notifier = fastframe_notifications::Client::new(fastframe_notifications::App::new("OpenGG", "OpenGG").logo(include_bytes!("../../../assets/logo.png"), [22, 25, 30])).ok(); }
                 if let Some(n) = &notifier { let _ = n.show(fastframe_notifications::Notification::new(t("Headset battery low"))
                     .body(t("%{battery}% left. Plug in the headset to charge it.").replace("%{battery}", &s.battery.to_string()))); }
             }

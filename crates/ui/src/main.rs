@@ -337,12 +337,10 @@ fn rail(app: &mut App, ui: &mut Ui) {
     ui.vertical_centered(|ui| {
         ui.add_space(14.0);
         widgets::logo(ui, 30.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.add_space(14.0);
-            ui.label(RichText::new("Open").font(bold(14.0)));
-            ui.label(RichText::new("GG").font(bold(14.0)).color(theme::BRAND));
-        });
+        // One label, so it centers under the mark whatever the font's width.
+        let mut name = egui::text::LayoutJob::default();
+        for (part, color) in [("Open", pal().text), ("GG", theme::BRAND)] { name.append(part, 0.0, egui::TextFormat::simple(bold(14.0), color)); }
+        ui.label(name);
         ui.add_space(10.0);
         ui.spacing_mut().item_spacing.y = 6.0;
         let tab = app.tab;
@@ -537,8 +535,6 @@ fn main() -> eframe::Result {
         _ => return Ok(()),
     };
     join_app_job();
-    // SAFETY: plain call; groups our windows under the OpenGG name in the taskbar.
-    unsafe { let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from("OpenGG")); }
     let opts = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_title(TITLE).with_app_id("OpenGG").with_icon(icon(64)).with_decorations(false)
             .with_inner_size([1240.0, 820.0]).with_min_inner_size([960.0, 620.0]),

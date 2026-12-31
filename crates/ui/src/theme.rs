@@ -140,7 +140,7 @@ pub fn fonts(ctx: &egui::Context) {
         setup = setup.companion("symbols", std::sync::Arc::new(egui::FontData::from_owned(bytes)));
     }
     let mut fonts = setup.definitions();
-    fastframe_text::detect().apply_to(&mut fonts);
+    text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
@@ -155,6 +155,15 @@ pub fn fonts(ctx: &egui::Context) {
 
 /// A light tint of `c` over a card: selected rows, secondary buttons.
 pub fn soft(c: Color32) -> Color32 { pal().panel.lerp_to_gamma(c, 0.17) }
+
+/// Glyphs on whole pixels with stronger hinting: the platform default (sub-pixel positions, slight hinting)
+/// reads as blurry on Windows screens, where native text is drawn sharp.
+fn text_rendering() -> fastframe_text::TextRendering {
+    let mut r = fastframe_text::detect();
+    r.subpixel_positioning = false;
+    r.hinting = fastframe_text::Hinting::Full;
+    r
+}
 
 pub fn apply(ctx: &egui::Context, p: Palette) {
     CUR.with(|c| c.set(p));
@@ -184,7 +193,7 @@ pub fn apply(ctx: &egui::Context, p: Palette) {
     v.window_corner_radius = CornerRadius::same(10);
     v.window_stroke = Stroke::new(1.0, p.line);
     v.menu_corner_radius = CornerRadius::same(8);
-    fastframe_text::detect().apply_to_visuals(&mut v);
+    text_rendering().apply_to_visuals(&mut v);
     let theme = if p.dark { egui::Theme::Dark } else { egui::Theme::Light };
     ctx.set_visuals_of(theme, v);
     ctx.set_theme(theme);
