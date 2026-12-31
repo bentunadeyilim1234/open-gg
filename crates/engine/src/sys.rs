@@ -100,22 +100,26 @@ pub fn bounce_endpoint(device_id: &str) {
 /// is closed; true for its CLSIDs (`Sonar APO ...` classes all start 4B7758).
 pub fn is_sonar_apo(clsid: &str) -> bool { clsid.to_ascii_uppercase().starts_with("{4B7758") }
 
-/// GG disables the Sonar endpoints when it quits; turn them back on. Returns how many were enabled.
-pub fn enable_sonar_endpoints() -> usize {
-    use windows::Win32::Media::Audio::{eAll, IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_DISABLED};
+/// Shows or hides the Sonar endpoints: `want` gets each friendly name. GG hides them when it quits, and so do we:
+/// an app routed to an endpoint nobody reads is silent, while a hidden one sends it to the Windows default and
+/// keeps its route. Returns how many changed.
+pub fn show_sonar_endpoints(want: impl Fn(&str) -> bool) -> usize {
+    use windows::Win32::Media::Audio::{eAll, IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE, DEVICE_STATE_ACTIVE, DEVICE_STATE_DISABLED};
     use windows::Win32::System::Com::STGM_READ;
     const FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0), pid: 14 };
     let mut n = 0;
     // SAFETY: documented MMDevice API; COM objects release on drop.
     unsafe {
         let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return 0 };
-        let Ok(col) = en.EnumAudioEndpoints(eAll, DEVICE_STATE_DISABLED) else { return 0 };
+        let Ok(col) = en.EnumAudioEndpoints(eAll, DEVICE_STATE(DEVICE_STATE_ACTIVE.0 | DEVICE_STATE_DISABLED.0)) else { return 0 };
         for i in 0..col.GetCount().unwrap_or(0) {
             let Ok(d) = col.Item(i) else { continue };
             let name = d.OpenPropertyStore(STGM_READ).and_then(|ps| ps.GetValue(&FRIENDLY_NAME)).map(|v| v.to_string()).unwrap_or_default();
             if !name.contains("SteelSeries Sonar") || name.contains("Stream") { continue; }
+            let show = want(&name);
+            if d.GetState().is_ok_and(|s| (s == DEVICE_STATE_ACTIVE) == show) { continue; }
             let Ok(id) = d.GetId() else { continue };
-            let ok = with_policy_config(|me, vt| (vt.set_endpoint_visibility)(me, PCWSTR(id.0), 1).ok()).is_ok();
+            let ok = with_policy_config(|me, vt| (vt.set_endpoint_visibility)(me, PCWSTR(id.0), show as i32).ok()).is_ok();
             windows::Win32::System::Com::CoTaskMemFree(Some(id.0 as _));
             if ok { n += 1; }
         }
