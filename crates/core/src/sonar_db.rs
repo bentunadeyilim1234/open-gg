@@ -38,8 +38,36 @@ pub fn import(path: &Path) -> rusqlite::Result<SonarImport> {
     Ok(SonarImport { presets, selected, skipped })
 }
 
+/// Imports from a temporary copy (Sonar may hold the file open), with the newest changes: while GG runs they
+/// can still be in the write-ahead log next to the database.
+pub fn import_copy(path: &Path) -> Result<SonarImport, String> {
+    let with = |p: &Path, end: &str| { let mut s = p.as_os_str().to_owned(); s.push(end); PathBuf::from(s) };
+    let tmp = std::env::temp_dir().join(format!("open-gg-sonar-import-{}.db", crate::new_id()));
+    // The log first: if GG merges it in between, the database copy already has the same changes.
+    let wal = with(path, "-wal");
+    let r = if wal.exists() { std::fs::copy(&wal, with(&tmp, "-wal")).map(|_| ()) } else { Ok(()) }
+        .and_then(|()| std::fs::copy(path, &tmp)).map_err(|e| e.to_string())
+        .and_then(|_| import(&tmp).map_err(|e| e.to_string()));
+    for end in ["", "-wal", "-shm"] { let _ = std::fs::remove_file(with(&tmp, end)); }
+    r
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn copy_includes_changes_still_in_the_write_ahead_log() {
+        let src = std::env::temp_dir().join(format!("ogg-wal-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&src);
+        let c = rusqlite::Connection::open(&src).unwrap();
+        c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+            CREATE TABLE configs(id TEXT, name TEXT, vad INTEGER, data TEXT, is_favorite INTEGER); CREATE TABLE selected_config(vad INTEGER, config_id TEXT);
+            INSERT INTO configs VALUES('a','Good',1,'{}',0),('b','Bad',1,'nope',0);").unwrap();
+        let imp = super::import_copy(&src).unwrap();
+        assert_eq!((imp.presets.len(), imp.skipped.len()), (1, 1));
+        drop(c);
+        let _ = std::fs::remove_file(&src);
+    }
+
     /// Runs against the real Sonar DB when present (copied first so Sonar's lock never matters).
     #[test]
     fn imports_installed_sonar_db_losslessly() {

@@ -56,6 +56,10 @@ pub struct App {
     pub capturing: Option<ogg_core::hotkey::Action>,
     /// The "new version" dialog is open.
     pub update_open: bool,
+    /// The driver installer is running (behind a UAC prompt); its reply arrives here.
+    pub installing: Option<std::sync::mpsc::Receiver<Option<Reply>>>,
+    /// "Hold for A/B" is pressed.
+    pub ab_held: bool,
     last_snap: Instant,
     show_req: Arc<AtomicBool>,
     hidden: bool,
@@ -73,7 +77,7 @@ impl App {
         theme::apply(&cc.egui_ctx, theme::DARK);
         let mut a = Self {
             client: Client::connect(), last_connect: Instant::now(), snap: Snapshot::default(), tab: Tab::Mixer, preset: None,
-            meters: [0.0; 6], band: 1, search: String::new(), naming: None, toast: None, toast_undo: false, undo: Vec::new(), last_edit: None, setup: None, icons: HashMap::new(), dismissed: Vec::new(), hs_pending: HashMap::new(), capturing: None, update_open: false,
+            meters: [0.0; 6], band: 1, search: String::new(), naming: None, toast: None, toast_undo: false, undo: Vec::new(), last_edit: None, setup: None, icons: HashMap::new(), dismissed: Vec::new(), hs_pending: HashMap::new(), capturing: None, update_open: false, installing: None, ab_held: false,
             last_snap: Instant::now() - Duration::from_secs(9), show_req, hidden: false, applied: None, decorated: false,
         };
         a.poll(true);
@@ -90,6 +94,23 @@ impl App {
         if reply.is_none() { self.client = None; }
         if let Some(Reply::Err(e)) = &reply { self.toast(e.clone()); }
         reply
+    }
+
+    /// Installs the driver over its own connection: the call lasts as long as the UAC prompt.
+    pub fn install_driver(&mut self) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = tx.send(Client::open().and_then(|mut c| c.call(&Request::InstallVad))); });
+        self.installing = Some(rx);
+    }
+
+    fn check_install(&mut self) {
+        let Some(Ok(r)) = self.installing.as_ref().map(|rx| rx.try_recv()) else { return };
+        self.installing = None;
+        match r {
+            Some(Reply::Ok) => self.toast(t("Driver installed")),
+            Some(Reply::Err(e)) => self.toast(e),
+            _ => self.toast(t("The OpenGG engine is not running.")),
+        }
     }
 
     /// Sends a change and refreshes the snapshot right away so the UI never shows stale values.
@@ -368,8 +389,8 @@ fn overlays(app: &mut App, ctx: &egui::Context) {
         egui::Modal::new(egui::Id::unique("naming")).show(ctx, |ui| {
             ui.label(RichText::new(if save_as { t("Save as") } else { t("Rename") }).font(bold(15.0)));
             let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(320.0));
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)); // before focus is taken back
             r.request_focus();
-            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             ui.horizontal(|ui| {
                 if (ui.button(t("Save")).clicked() || enter) && !text.trim().is_empty() {
                     keep = false;
@@ -403,6 +424,7 @@ impl eframe::App for App {
         self.window_events(&ctx);
         if self.hidden { return; } // nothing to draw; no repaint requested until shown again
         self.poll(false);
+        self.check_install();
         self.apply_settings(&ctx);
         // Ctrl+Z: undo the last EQ change, unless a text field has focus (it has its own undo).
         let typing = ctx.memory(|m| m.focused().is_some());

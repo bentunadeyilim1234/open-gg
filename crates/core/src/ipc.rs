@@ -156,6 +156,9 @@ pub struct Snapshot {
     pub update: Option<UpdateInfo>,
     #[serde(default)]
     pub update_state: UpdateState,
+    /// Dropouts OpenGG heard itself make since it started.
+    #[serde(default)]
+    pub audio_gaps: u32,
     /// Bumped on every change, so the UI can skip identical snapshots.
     pub revision: u64,
 }
@@ -214,6 +217,8 @@ pub enum Reply {
     /// Peak levels 0..1: master, game, chat, media, aux, mic.
     Meters([f32; 6]),
     Preset(Option<Preset>),
+    /// Sonar presets imported, except `skipped` that could not be read.
+    Imported { skipped: usize },
     Ok,
     Err(String),
 }

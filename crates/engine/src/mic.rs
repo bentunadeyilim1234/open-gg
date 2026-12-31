@@ -16,14 +16,16 @@ pub fn run(shared: Arc<Shared>, params: Arc<Mutex<(u64, MicParams)>>, mic: Strin
     initialize_mta().ok().map_err(|x| x.to_string())?;
     boost_thread();
     let en = DeviceEnumerator::new().map_err(e)?;
-    let mono = WaveFormat::new(32, 32, SampleType::Float, RATE, 1, None);
+    // Without a mask wasapi labels a single channel "front left": Windows then takes only a stereo mic's left side.
+    let mono = WaveFormat::new(32, 32, SampleType::Float, RATE, 1, Some(0x4)); // SPEAKER_FRONT_CENTER
+    let stereo = WaveFormat::new(32, 32, SampleType::Float, RATE, 2, None);
 
     let (mut rev, p0) = *params.lock().unwrap();
     let mut chain = MicChain::new(p0, Some(classic), None);
     let mut raw = vec![0u8; RATE * 4];
     let mut q: VecDeque<f32> = VecDeque::with_capacity(RATE);
     let mut buf = vec![0f32; RATE];
-    let mut out = vec![0f32; RATE];
+    let mut out = vec![0f32; RATE * 2];
 
     while !stop.load(Ordering::Relaxed) {
         // Nobody listens: hold no streams at all (no wake-ups, no model runs, and Windows unloads the device's
@@ -37,11 +39,11 @@ pub fn run(shared: Arc<Shared>, params: Arc<Mutex<(u64, MicParams)>>, mic: Strin
         let ev = cap_client.set_get_eventhandle().map_err(e)?;
         let cap = cap_client.get_audiocaptureclient().map_err(e)?;
         let mut out_client = vad.get_iaudioclient().map_err(e)?;
-        out_client.initialize_client(&mono, Direction::Render, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 500_000 }, None).map_err(e)?;
+        out_client.initialize_client(&stereo, Direction::Render, StreamMode::PollingShared { autoconvert: true, buffer_duration_hns: 500_000 }, None).map_err(e)?;
         let render = out_client.get_audiorenderclient().map_err(e)?;
         q.clear();
         // 10 ms of silence first, so the cable never starves while the first frame fills.
-        render.write_to_device(&[0u8; 480 * 4], None).map_err(e)?;
+        render.write_to_device(&[0u8; 480 * 2 * 4], None).map_err(e)?;
         cap_client.start_stream().map_err(e)?;
         out_client.start_stream().map_err(e)?;
 
@@ -73,8 +75,8 @@ pub fn run(shared: Arc<Shared>, params: Arc<Mutex<(u64, MicParams)>>, mic: Strin
             let space = out_client.get_available_space_in_frames().map_err(e)? as usize;
             let n = space.min(q.len());
             if n > 0 {
-                let out = &mut out[..n];
-                for (d, s) in out.iter_mut().zip(q.drain(..n)) { *d = s; }
+                let out = &mut out[..n * 2];
+                for (fr, s) in out.chunks_exact_mut(2).zip(q.drain(..n)) { fr.fill(s); }
                 render.write_to_device(bytes(out), None).map_err(e)?;
             }
             if q.len() > MAX_QUEUE { q.clear(); shared.xruns.fetch_add(1, Ordering::Relaxed); }

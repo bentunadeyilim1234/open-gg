@@ -121,5 +121,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     card(ui, |ui| {
         header(ui, &t("Audio devices"), Some(&t("Where OpenGG plays the mix and which microphone it cleans up.")));
         audio_devices(app, ui);
+        if app.snap.audio_gaps > 0 {
+            ui.add_space(8.0);
+            ui.label(RichText::new(t("Audio gaps since OpenGG started: %{n}").replace("%{n}", &app.snap.audio_gaps.to_string())).small().color(pal().dim));
+        }
     });
 }

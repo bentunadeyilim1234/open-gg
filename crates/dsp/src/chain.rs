@@ -76,7 +76,6 @@ impl RenderChain {
         s.agc = p.agc.map(|(t, st)| Agc::new(t, st));
         s
     }
-    pub fn params(&self) -> &ChainParams { &self.params }
     pub fn set(&mut self, p: ChainParams) {
         for (f, c) in self.filters.iter_mut().zip(p.coeffs) { f.set(c); }
         if p.agc != self.params.agc { self.agc = p.agc.map(|(t, s)| Agc::new(t, s)); }

@@ -17,7 +17,7 @@ mod vad;
 use fastframe_tray::{Config, Event, MenuItem, Tray};
 use ogg_core::i18n::t;
 use ogg_core::hotkey::Action;
-use ogg_core::ipc::{AppSettings, Mode, Request};
+use ogg_core::ipc::{AppSettings, Mode, Reply, Request};
 use ogg_core::Channel;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,6 +44,7 @@ fn main() {
     let Some(first_pipe) = (0..tries).find_map(|i| { if i > 0 { std::thread::sleep(Duration::from_millis(100)); } pipe::claim() }) else { return }; // another engine is running
     sys::com_init();
     join_app_job();
+    restart_after_crash();
     let st = state::State::load();
     ogg_core::i18n::set_language(&st.settings.language);
     let (hid_tx, hid_rx) = mpsc::channel();
@@ -56,7 +57,11 @@ fn main() {
     let c2 = ctl.clone();
     std::thread::Builder::new().name("ogg-ipc".into()).spawn(move || {
         sys::com_init();
-        pipe::serve(first_pipe, move |r| c2.lock().unwrap().handle(r))
+        pipe::serve(first_pipe, move |r| {
+            // The UAC prompt can stay open for minutes: hotkeys and tray must keep working meanwhile.
+            if let Request::InstallVad = r { if let Err(e) = vad::install() { return Reply::Err(e); } }
+            c2.lock().unwrap().handle(r)
+        })
     }).unwrap();
 
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
@@ -89,9 +94,9 @@ fn main() {
             }
             let due = c3.lock().unwrap().st.settings.check_updates && last.is_none_or(|l| l.elapsed() > Duration::from_secs(24 * 3600));
             if install.is_none() && !due { continue; }
-            last = Some(Instant::now());
             c3.lock().unwrap().set_update_state(UpdateState::Checking);
             let r = update::check(env!("CARGO_PKG_VERSION"));
+            if r.is_ok() { last = Some(Instant::now()); } // offline at startup: tried again in 10 minutes
             let mut c = c3.lock().unwrap();
             match r {
                 Ok(u) => { c.set_update(u); c.set_update_state(UpdateState::Checked); }
@@ -101,6 +106,9 @@ fn main() {
     }).unwrap();
     let (wake_tx, wake_rx) = mpsc::channel();
     let tw = Mutex::new(wake_tx.clone());
+    let pw = wake_tx.clone();
+    let power = fastframe_power::Power::spawn(move || { let _ = pw.send(Wake::Tray); });
+    let mut ending = None;
     let mut tray = Tray::spawn(Config {
         id: "open-gg", title: "OpenGG".into(), icon, template_icon: None, themed_icon: false,
         menu: [
@@ -123,6 +131,14 @@ fn main() {
     if std::env::args().all(|a| a != "--hidden") { open_ui(&mut ui); }
     'main: loop {
         let wake = wake_rx.recv_timeout(Duration::from_millis(500)).ok();
+        for ev in power.events() {
+            match ev {
+                // Signing out or shutting down: Windows waits for the answer given after `shutdown` below.
+                fastframe_power::Event::EndingSession(ack) => { ending = Some(ack); break 'main; }
+                fastframe_power::Event::Suspending(ack) => ack.done(),
+                _ => {}
+            }
+        }
         if let Some(Wake::Key(a)) = wake {
             let mut c = ctl.lock().unwrap();
             let on = run_action(&mut c, a, &mut ui);
@@ -215,6 +231,7 @@ fn main() {
     if restart { let _ = fastframe_instance::Slot::new(UI_SLOT).send("quit"); } // a window this engine did not start
     if let Some(mut c) = ui { let _ = c.kill(); }
     ctl.lock().unwrap().shutdown();
+    if let Some(ack) = ending { ack.done(); }
     if restart {
         // The exe was replaced on disk; start the new one (it reopens the window if one was open).
         let mut cmd = std::process::Command::new(engine_exe.unwrap_or_default());
@@ -222,6 +239,13 @@ fn main() {
         if !window { cmd.arg("--hidden"); }
         let _ = cmd.spawn();
     }
+}
+
+/// A crash leaves Windows playing into our virtual devices, which is silence: Windows starts the engine again.
+fn restart_after_crash() {
+    use windows::Win32::System::Recovery::{RegisterApplicationRestart, RESTART_NO_REBOOT};
+    // SAFETY: plain call with a static string.
+    unsafe { let _ = RegisterApplicationRestart(windows::core::w!("--hidden"), RESTART_NO_REBOOT); }
 }
 
 /// Runs a hotkey or tray action. Returns the new on/off state when it toggled something.
