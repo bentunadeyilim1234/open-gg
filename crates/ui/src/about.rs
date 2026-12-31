@@ -16,9 +16,8 @@ pub fn pending(app: &App) -> Option<UpdateInfo> {
 /// The pill at the top of the content area; opens the update dialog.
 pub fn pill(app: &mut App, ui: &mut Ui) {
     let Some(u) = pending(app) else { return };
-    let text = RichText::new(format!("⬆  {}", t("New version %{version} available").replace("%{version}", &format!("v{}", u.version)))).font(semi(13.0)).color(pal().accent);
-    let b = egui::Button::new(text).fill(crate::theme::soft(pal().accent)).stroke(egui::Stroke::new(1.0, pal().accent)).min_size(egui::vec2(0.0, 38.0));
-    if ui.add(b).clicked() { app.update_open = true; }
+    let text = format!("⬆  {}", t("New version %{version} available").replace("%{version}", &format!("v{}", u.version)));
+    if styled(ui, &text, Look::Outline(pal().accent), false, egui::vec2(0.0, 38.0)).clicked() { app.update_open = true; }
 }
 
 /// GitHub release notes, simply: headings bold, bullets as dots, emphasis markers dropped.
@@ -44,7 +43,7 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
         egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| notes(ui, &u.notes));
         ui.add_space(10.0);
         update_buttons(app, ui, &u);
-        if ui.button(t("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.update_open = false; }
+        if button(ui, t("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.update_open = false; }
     });
 }
 
@@ -67,15 +66,10 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
             let mut on = app.snap.settings.check_updates;
-            if switch(ui, &mut on).changed() { app.set_settings(|s| s.check_updates = on); }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                ui.label(RichText::new(t("Check for updates daily")).font(semi(13.5)));
-                ui.label(RichText::new(t("Asks GitHub for the latest release; nothing else is sent.")).small().color(pal().dim));
-            });
+            if switch_row(ui, &mut on, &t("Check for updates daily"), &t("Asks GitHub for the latest release; nothing else is sent."), Some(360.0)).changed() { app.set_settings(|s| s.check_updates = on); }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let busy = matches!(app.snap.update_state, UpdateState::Checking | UpdateState::Installing);
-                if ui.add_enabled(!busy, egui::Button::new(t("Check now"))).clicked() { app.send(Request::CheckUpdates); }
+                if ui.add_enabled_ui(!busy, |ui| button(ui, t("Check now"))).inner.clicked() { app.send(Request::CheckUpdates); }
             });
         });
         match (&app.snap.update_state, app.snap.update.is_some()) {
@@ -98,7 +92,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             ui.hyperlink_to(t("Report a problem"), format!("{REPO}/issues"));
             ui.hyperlink_to(t("All releases"), format!("{REPO}/releases"));
         });
-        ui.label(RichText::new(t("MIT License · © 2026 OpenGG contributors")).font(semi(13.5)));
+        ui.label(RichText::new(t("MIT License · © 2026 OpenGG contributors")).font(semi(14.0)));
         for s in [
             t("OpenGG is not affiliated with or endorsed by SteelSeries. SteelSeries, Arctis, Sonar and GG are trademarks of their owners."),
             t("Privacy: no telemetry, no account. The only network request is the optional update check to GitHub."),
@@ -110,14 +104,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     });
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        if ui.button(t("Run setup again")).clicked() { app.setup = Some(setup::Wizard::default()); }
-        if ui.button(t("Open data folder")).clicked() {
+        if button(ui, t("Run setup again")).clicked() { app.setup = Some(setup::Wizard::default()); }
+        if button(ui, t("Open data folder")).clicked() {
             let d = std::path::PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("open-gg");
             let _ = std::process::Command::new("explorer").arg(d).spawn();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let quit = egui::Button::new(RichText::new(t("Quit OpenGG")).color(pal().danger)).stroke(egui::Stroke::new(1.0, pal().danger));
-            if ui.add(quit).on_hover_text(t("Stops audio processing; Windows goes back to the headset.")).clicked() {
+            if styled(ui, &t("Quit OpenGG"), Look::Outline(pal().danger), false, egui::vec2(0.0, 36.0)).on_hover_text(t("Stops audio processing; Windows goes back to the headset.")).clicked() {
                 app.send(Request::Quit);
                 std::process::exit(0);
             }
@@ -133,10 +126,10 @@ fn update_buttons(app: &mut App, ui: &mut Ui, u: &UpdateInfo) {
     ui.horizontal_wrapped(|ui| {
         if let Some(a) = &u.asset_url {
             if primary(ui, &t("Update and restart"), !busy).clicked() { app.send(Request::InstallUpdate); }
-            if ui.button(t("Download")).on_hover_text(t("Opens the zip in the browser, to install by hand.")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(a)); }
+            if button(ui, t("Download")).on_hover_text(t("Opens the zip in the browser, to install by hand.")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(a)); }
         }
-        if ui.button(t("Release page")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(&u.url)); }
-        if ui.button(t("Later")).on_hover_text(t("Hides this version; the next one shows again.")).clicked() {
+        if button(ui, t("Release page")).clicked() { ui.ctx().open_url(egui::OpenUrl::new_tab(&u.url)); }
+        if button(ui, t("Later")).on_hover_text(t("Hides this version; the next one shows again.")).clicked() {
             app.update_open = false;
             app.set_settings(|s| s.skipped_version = u.version.clone());
         }

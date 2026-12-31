@@ -136,18 +136,27 @@ pub fn fonts(ctx: &egui::Context) {
         .system_fallbacks(false); // Segoe UI covers Turkish; skipping fallbacks saves memory
     // Only the symbol font, for ★ ☆ ⋯ ⚡ ⚠ ✕ ● ▪.
     let windir = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    if let Ok(bytes) = std::fs::read(PathBuf::from(windir).join(r"Fonts\seguisym.ttf")) {
+    if let Ok(bytes) = std::fs::read(PathBuf::from(&windir).join(r"Fonts\seguisym.ttf")) {
         setup = setup.companion("symbols", std::sync::Arc::new(egui::FontData::from_owned(bytes)));
     }
     let mut fonts = setup.definitions();
+    // Windows 11 would hand us the variable face, which carries little hinting; the static files are hinted for
+    // screens and read sharp at 100%.
+    for (key, file) in [(fastframe_fonts::INTER_REGULAR, "segoeui.ttf"), (fastframe_fonts::Weight::SemiBold.name(), "seguisb.ttf"), (fastframe_fonts::Weight::Bold.name(), "segoeuib.ttf")] {
+        if !fonts.font_data.contains_key(key) { continue; }
+        if let Ok(bytes) = std::fs::read(PathBuf::from(&windir).join("Fonts").join(file)) {
+            fonts.font_data.insert(key.to_owned(), std::sync::Arc::new(egui::FontData::from_owned(bytes)));
+        }
+    }
     text_rendering().apply_to(&mut fonts);
     ctx.set_fonts(fonts);
     ctx.all_styles_mut(|s| {
+        s.interaction.selectable_labels = false; // text must not swallow clicks meant for what is under it
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
         s.spacing.button_padding = egui::vec2(16.0, 7.0);
         s.spacing.interact_size.y = 32.0;
         s.spacing.combo_width = 180.0;
-        for (style, size) in [(egui::TextStyle::Body, 14.0), (egui::TextStyle::Button, 14.0), (egui::TextStyle::Small, 12.5)] {
+        for (style, size) in [(egui::TextStyle::Body, 14.0), (egui::TextStyle::Button, 14.0), (egui::TextStyle::Small, 13.0)] {
             s.text_styles.insert(style, egui::FontId::proportional(size));
         }
     });

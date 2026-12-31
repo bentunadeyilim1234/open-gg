@@ -8,21 +8,17 @@ use ogg_core::ipc::{AppSettings, Backend};
 
 fn row(app: &mut App, ui: &mut Ui, label: &str, hint: &str, get: fn(&mut AppSettings) -> &mut bool) {
     let mut v = *get(&mut app.snap.settings.clone());
-    ui.horizontal(|ui| {
-        if switch(ui, &mut v).changed() { app.set_settings(|s| *get(s) = v); }
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(label).font(semi(13.5)));
-            if !hint.is_empty() { ui.add(egui::Label::new(RichText::new(hint).small().color(pal().dim)).wrap()); }
-        });
-    });
+    if switch_row(ui, &mut v, label, hint, None).changed() { app.set_settings(|s| *get(s) = v); }
     ui.add_space(2.0);
 }
 
 /// A clickable theme preview: background, panel and accent swatches.
 pub fn theme_card(ui: &mut Ui, name: &str, p: Palette, selected: bool) -> bool {
+    let id = ui.scope_id().with(("theme", name));
+    let hover = fade(ui, id.with("hover"), ui.ctx().read_response(id).is_some_and(|r| r.hovered()));
+    let edge = pal().line.lerp_to_gamma(pal().dim, hover).lerp_to_gamma(pal().accent, fade(ui, id.with("selected"), selected));
     let r = Frame::new().fill(p.bg).corner_radius(CornerRadius::same(10)).inner_margin(10)
-        .stroke(Stroke::new(2.0, if selected { pal().accent } else { pal().line }))
+        .stroke(Stroke::new(2.0, edge))
         .show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(120.0);
             let (rect, _) = ui.allocate_exact_size(vec2(120.0, 46.0), egui::Sense::hover());
@@ -35,7 +31,7 @@ pub fn theme_card(ui: &mut Ui, name: &str, p: Palette, selected: bool) -> bool {
             pt.rect_filled(egui::Rect::from_min_size(rect.min + vec2(50.0, 8.0), vec2(48.0, 8.0)), CornerRadius::same(2), p.accent);
             ui.label(RichText::new(name).font(semi(13.0)).color(p.text));
         })).response;
-    r.interact(egui::Sense::click()).clicked()
+    ui.interact(r.rect, id, egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 pub fn theme_gallery(app: &mut App, ui: &mut Ui) {
@@ -56,11 +52,11 @@ pub fn theme_gallery(app: &mut App, ui: &mut Ui) {
         });
     }
     ui.horizontal(|ui| {
-        if ui.button(t("Open themes folder")).on_hover_text(t("Add a .json file there; see example.json")).clicked() {
+        if button(ui, t("Open themes folder")).on_hover_text(t("Add a .json file there; see example.json")).clicked() {
             theme::ensure_example();
             let _ = std::process::Command::new("explorer").arg(theme::themes_dir()).spawn();
         }
-        if ui.button(t("Reload themes")).clicked() { app.applied_theme_reset(); }
+        if button(ui, t("Reload themes")).clicked() { app.applied_theme_reset(); }
     });
 }
 
@@ -74,9 +70,7 @@ pub fn language_picker(app: &mut App, ui: &mut Ui) {
 
 /// One entry of the settings sub-navigation.
 fn sub_page(ui: &mut Ui, selected: bool, icon: Icon, title: &str, hint: &str) -> bool {
-    let frame = Frame::new().fill(if selected { pal().panel } else { pal().bg }).stroke(Stroke::new(1.5, if selected { pal().accent } else { pal().bg }))
-        .corner_radius(CornerRadius::same(18)).inner_margin(14);
-    let r = frame.show(ui, |ui| {
+    let r = card_button(ui, ui.scope_id().with(("sub_page", icon as u8)), selected, pal().bg, 18, 14.0, |ui| {
         ui.set_width(SUB_W - 28.0);
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(22.0, 30.0), egui::Sense::hover());
@@ -87,7 +81,7 @@ fn sub_page(ui: &mut Ui, selected: bool, icon: Icon, title: &str, hint: &str) ->
                 ui.add(egui::Label::new(RichText::new(hint).small().color(pal().dim)).wrap());
             });
         });
-    }).response.interact(egui::Sense::click());
+    });
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, title));
     r.clicked()
 }
@@ -120,7 +114,7 @@ fn general(app: &mut App, ui: &mut Ui) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(t("Virtual audio driver")).font(bold(15.0)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t("Driver setup…")).clicked() { app.setup = Some(setup::Wizard::only(setup::Step::Driver)); }
+                if button(ui, t("Driver setup…")).clicked() { app.setup = Some(setup::Wizard::only(setup::Step::Driver)); }
             });
         });
         ui.horizontal_wrapped(|ui| {

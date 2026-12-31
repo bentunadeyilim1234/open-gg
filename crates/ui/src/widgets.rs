@@ -11,8 +11,13 @@ pub enum Icon { Mixer, Wave, Mic, Headphones, Sliders, Speaker, Muted, Game, Cha
 /// Line icons drawn in a 20x20 box scaled to `size`, so no image or icon font is needed.
 pub fn paint_icon(p: &egui::Painter, c: Pos2, size: f32, icon: Icon, color: Color32) {
     let k = size / 20.0;
-    let at = |x: f32, y: f32| c + vec2(x - 10.0, y - 10.0) * k;
-    let st = Stroke::new(1.7 * k.max(0.8), color);
+    // Whole-pixel stroke width, and points where such a stroke covers whole pixels: otherwise thin lines smear over two.
+    let ppp = p.ctx().pixels_per_point();
+    let px = (1.7 * k * ppp).round().max(1.0);
+    let half = if px as i32 % 2 == 1 { 0.5 } else { 0.0 };
+    let snap = move |v: f32| ((v * ppp - half).round() + half) / ppp;
+    let at = |x: f32, y: f32| { let q = c + vec2(x - 10.0, y - 10.0) * k; pos2(snap(q.x), snap(q.y)) };
+    let st = Stroke::new(px / ppp, color);
     let line = |pts: &[(f32, f32)]| { p.add(Shape::line(pts.iter().map(|&(x, y)| at(x, y)).collect(), st)); };
     let dot = |x: f32, y: f32, r: f32| { p.circle_stroke(at(x, y), r * k, st); };
     let boxed = |a: (f32, f32), b: (f32, f32), round: u8| { p.rect_stroke(Rect::from_min_max(at(a.0, a.1), at(b.0, b.1)), CornerRadius::same(round), st, StrokeKind::Middle); };
@@ -50,12 +55,92 @@ pub fn tile(ui: &mut Ui, icon: Icon, fill: Color32, size: f32) {
     paint_icon(ui.painter(), r.center(), size * 0.5, icon, crate::theme::on_fill(fill));
 }
 
+/// 0..1 following `on` over a short moment: color changes fade instead of jumping.
+pub fn fade(ui: &Ui, id: egui::Id, on: bool) -> f32 { ui.ctx().animate_bool_with_time(id, on, 0.12) }
+
+/// `fill` under the pointer: a little toward `ink` on hover, more while pressed.
+pub fn shade(ui: &Ui, resp: &Response, fill: Color32, ink: Color32) -> Color32 {
+    let hover = fade(ui, resp.id.with("hover"), resp.hovered() || resp.has_focus());
+    let press = fade(ui, resp.id.with("press"), resp.is_pointer_button_down_on());
+    fill.lerp_to_gamma(ink, 0.08 * hover + 0.10 * press)
+}
+
+#[derive(Clone, Copy)]
+pub enum Look { Plain, Primary, Soft, Outline(Color32) }
+
+/// The app's button: the whole pill is clickable and its colors fade between states.
+pub fn styled(ui: &mut Ui, text: &str, look: Look, selected: bool, min: egui::Vec2) -> Response {
+    let (fill, ink, edge) = match look {
+        _ if selected => (pal().accent, on_accent(pal()), pal().accent),
+        Look::Plain => (pal().panel2, pal().text, pal().line),
+        Look::Primary => (pal().accent, on_accent(pal()), pal().accent),
+        Look::Soft => (soft(pal().accent), pal().accent, soft(pal().accent)),
+        Look::Outline(c) => (pal().panel, c, c),
+    };
+    let galley = ui.painter().layout_no_wrap(text.to_string(), semi(14.0), ink);
+    let size = vec2((galley.size().x + 32.0).max(min.x), min.y.max(32.0));
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    let enabled = ui.is_enabled();
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, text));
+    let dim = |c: Color32| if enabled { c } else { c.gamma_multiply(0.5) };
+    let round = CornerRadius::same((size.y / 2.0) as u8);
+    let p = ui.painter();
+    p.rect(r, round, dim(shade(ui, &resp, fill, ink)), Stroke::new(1.0, dim(edge)), StrokeKind::Inside);
+    if resp.has_focus() { p.rect_stroke(r.expand(2.0), round, Stroke::new(1.5, pal().text), StrokeKind::Outside); }
+    p.galley(r.center() - galley.size() / 2.0, galley, dim(ink));
+    resp
+}
+
+pub fn button(ui: &mut Ui, text: impl AsRef<str>) -> Response { styled(ui, text.as_ref(), Look::Plain, false, vec2(0.0, 32.0)) }
+
+/// A card that is one big button. `id` must be stable; contents must not be interactive.
+pub fn card_button(ui: &mut Ui, id: egui::Id, selected: bool, base: Color32, radius: u8, margin: f32, add: impl FnOnce(&mut Ui)) -> Response {
+    let was = ui.ctx().read_response(id);
+    let hover = fade(ui, id.with("hover"), was.as_ref().is_some_and(|r| r.hovered() || r.has_focus()));
+    let press = fade(ui, id.with("press"), was.as_ref().is_some_and(|r| r.is_pointer_button_down_on()));
+    let sel = fade(ui, id.with("selected"), selected);
+    let fill = base.lerp_to_gamma(soft(pal().accent), sel).lerp_to_gamma(pal().text, 0.04 * hover + 0.05 * press);
+    let edge = base.lerp_to_gamma(pal().line, hover).lerp_to_gamma(pal().accent, sel);
+    let r = egui::Frame::new().fill(fill).stroke(Stroke::new(1.5, edge)).corner_radius(CornerRadius::same(radius)).inner_margin(margin).show(ui, add).response;
+    let resp = ui.interact(r.rect, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if resp.has_focus() { ui.painter().rect_stroke(r.rect.expand(2.0), CornerRadius::same(radius + 2), Stroke::new(1.5, pal().text), StrokeKind::Outside); }
+    resp
+}
+
+/// A switch with its name (and hint): the text toggles it too, not only the knob.
+pub fn switch_row(ui: &mut Ui, on: &mut bool, title: &str, hint: &str, text_width: Option<f32>) -> Response {
+    let back = ui.painter().add(Shape::Noop);
+    let mut flipped = false;
+    let row = ui.horizontal(|ui| {
+        flipped = switch(ui, on).changed();
+        let text = |ui: &mut Ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            if hint.is_empty() { ui.add_space(3.0); }
+            ui.add(egui::Label::new(egui::RichText::new(title).font(semi(14.0))).truncate());
+            if !hint.is_empty() { ui.add(egui::Label::new(egui::RichText::new(hint).small().color(pal().dim)).wrap()); }
+        };
+        // Without a hint the row is only as wide as its name, so it also sits right in a right-to-left line.
+        let own = || ui.painter().layout_no_wrap(title.to_string(), semi(14.0), pal().text).size().x.ceil();
+        match text_width.or_else(|| hint.is_empty().then(own)) {
+            Some(w) => { ui.allocate_ui_with_layout(vec2(w, if hint.is_empty() { 22.0 } else { 36.0 }), egui::Layout::top_down(egui::Align::Min), |ui| { ui.set_width(w); text(ui) }); }
+            None => { ui.vertical(text); }
+        }
+    }).response.rect.expand2(vec2(6.0, 3.0));
+    // On top of the switch, so one click anywhere in the row counts once. Not focusable: the switch is.
+    let mut resp = ui.interact(row, ui.scope_id().with(("switch_row", title)), Sense::CLICK).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hover = fade(ui, resp.id, resp.hovered());
+    ui.painter().set(back, Shape::rect_filled(row, CornerRadius::same(12), pal().text.gamma_multiply(0.05 * hover)));
+    if resp.clicked() { *on = !*on; flipped = true; }
+    if flipped { resp.mark_changed(); }
+    resp
+}
+
 /// A round button showing only an icon; `label` names it for tooltips and screen readers.
 pub fn icon_button(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     let (r, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
-    let hot = resp.hovered() || resp.has_focus();
-    ui.painter().circle(r.center(), 16.5, if hot { pal().panel2 } else { pal().panel }, Stroke::new(1.0, if hot { pal().dim } else { pal().line }));
+    let edge = pal().line.lerp_to_gamma(pal().dim, fade(ui, resp.id.with("edge"), resp.hovered() || resp.has_focus()));
+    ui.painter().circle(r.center(), 16.5, shade(ui, &resp, pal().panel, pal().text), Stroke::new(1.0, edge));
     paint_icon(ui.painter(), r.center(), 17.0, icon, pal().text);
     resp.on_hover_text(label)
 }
@@ -89,17 +174,12 @@ pub fn switch(ui: &mut Ui, on: &mut bool) -> Response {
     let (rect, mut resp) = ui.allocate_exact_size(vec2(46.0, 26.0), Sense::click());
     if resp.clicked() { *on = !*on; resp.mark_changed(); }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
-    let t = ui.ctx().animate_bool(resp.id, *on);
+    let t = fade(ui, resp.id, *on);
     let p = ui.painter();
     let knob = pos2(rect.min.x + 13.0 + t * 20.0, rect.center().y);
-    if *on {
-        p.rect_filled(rect, CornerRadius::same(13), pal().accent);
-        p.circle_filled(knob, 10.0, crate::theme::on_accent(pal()));
-        paint_icon(p, knob, 13.0, Icon::Check, pal().accent);
-    } else {
-        p.rect(rect, CornerRadius::same(13), pal().panel, Stroke::new(2.0, pal().dim), StrokeKind::Inside);
-        p.circle_filled(knob, 7.0, pal().dim);
-    }
+    p.rect(rect, CornerRadius::same(13), pal().panel.lerp_to_gamma(pal().accent, t), Stroke::new(2.0, pal().dim.lerp_to_gamma(pal().accent, t)), StrokeKind::Inside);
+    p.circle_filled(knob, 7.0 + 3.0 * t, pal().dim.lerp_to_gamma(on_accent(pal()), t));
+    if t > 0.5 { paint_icon(p, knob, 13.0, Icon::Check, pal().accent); }
     if resp.has_focus() { p.rect_stroke(rect.expand(3.0), CornerRadius::same(16), Stroke::new(1.5, pal().text), StrokeKind::Outside); }
     resp
 }
@@ -143,12 +223,15 @@ pub fn segmented(ui: &mut Ui, options: &[std::borrow::Cow<'_, str>], current: Op
                 let i = if rtl { options.len() - 1 - n } else { n };
                 let label = &options[i];
                 let on = current == Some(i);
-                let color = if on { crate::theme::on_accent(pal()) } else { pal().dim };
-                let galley = ui.painter().layout_no_wrap(label.to_string(), semi(13.5), color);
+                let id = ui.scope_id().with(("segment", i, label.as_ref()));
+                let sel = fade(ui, id, on);
+                let color = pal().dim.lerp_to_gamma(on_accent(pal()), sel);
+                let galley = ui.painter().layout_no_wrap(label.to_string(), semi(14.0), color);
                 let (r, resp) = ui.allocate_exact_size(vec2(galley.size().x + if on { 44.0 } else { 26.0 }, 30.0), Sense::click());
                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, label.as_ref()));
-                if on { ui.painter().rect_filled(r, CornerRadius::same(15), pal().accent); paint_icon(ui.painter(), pos2(r.min.x + 18.0, r.center().y), 14.0, Icon::Check, color); }
-                else if resp.hovered() || resp.has_focus() { ui.painter().rect_filled(r, CornerRadius::same(15), pal().line.gamma_multiply(0.5)); }
+                let idle = shade(ui, &resp, pal().panel2, pal().text);
+                ui.painter().rect_filled(r, CornerRadius::same(15), idle.lerp_to_gamma(pal().accent, sel));
+                if on { paint_icon(ui.painter(), pos2(r.min.x + 18.0, r.center().y), 14.0, Icon::Check, color); }
                 ui.painter().galley(pos2(r.max.x - galley.size().x - 13.0, r.center().y - galley.size().y / 2.0), galley, color);
                 if resp.clicked() { clicked = Some(i); }
             }
@@ -159,8 +242,7 @@ pub fn segmented(ui: &mut Ui, options: &[std::borrow::Cow<'_, str>], current: Op
 
 /// The one filled button of a view.
 pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
-    let b = egui::Button::new(egui::RichText::new(text).font(semi(14.0)).color(crate::theme::on_accent(pal()))).fill(pal().accent).stroke(Stroke::NONE).min_size(vec2(96.0, 36.0));
-    ui.add_enabled(enabled, b)
+    ui.add_enabled_ui(enabled, |ui| styled(ui, text, Look::Primary, false, vec2(96.0, 36.0))).inner
 }
 
 const FMIN: f64 = 20.0;
@@ -321,14 +403,20 @@ pub fn battery_ring(ui: &mut Ui, pct: Option<u8>, charging: bool, size: f32) {
     }
 }
 
-/// The OpenGG mark, drawn once at 128 px and kept as a texture.
+/// The OpenGG mark, rasterized at exactly the pixels it covers (it anti-aliases itself): scaling one larger
+/// texture down left jagged, soft edges.
 pub fn logo(ui: &mut Ui, size: f32) {
-    let id = egui::Id::unique("opengg_logo");
+    let ppp = ui.ctx().pixels_per_point();
+    let px = (size * ppp).round() as usize;
+    let id = egui::Id::unique(("opengg_logo", px));
     let tex = ui.ctx().data_mut(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
-        let img = egui::ColorImage::from_rgba_unmultiplied([128, 128], &ogg_core::logo::rgba(128));
-        let t = ui.ctx().load_texture("opengg_logo", img, egui::TextureOptions::LINEAR);
+        let img = egui::ColorImage::from_rgba_unmultiplied([px, px], &ogg_core::logo::rgba(px));
+        let t = ui.ctx().load_texture(format!("opengg_logo{px}"), img, egui::TextureOptions::LINEAR);
         ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
         t
     });
-    ui.add(egui::Image::new(&tex).fit_to_exact_size(egui::vec2(size, size)));
+    let (r, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
+    let min = pos2((r.min.x * ppp).round() / ppp, (r.min.y * ppp).round() / ppp);
+    let at = Rect::from_min_size(min, vec2(px as f32, px as f32) / ppp);
+    ui.painter().image(tex.id(), at, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
 }

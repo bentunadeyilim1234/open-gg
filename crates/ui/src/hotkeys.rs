@@ -1,5 +1,5 @@
 //! Settings → Hotkeys: one row per action with a key-capture button, plus activation sounds.
-use crate::theme::{bold, pal, semi};
+use crate::theme::{bold, pal};
 use crate::widgets::*;
 use crate::App;
 use egui::{Key, RichText, Ui};
@@ -87,9 +87,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let listening = app.capturing == Some(a);
                     let text = if listening { t("Press a key…").into() } else { b.map_or_else(|| t("Not set").into(), |b| hotkey::label(b.mods, b.vk)) };
-                    let mut btn = egui::Button::new(RichText::new(text).font(semi(13.0))).selected(listening).min_size(egui::vec2(130.0, 30.0));
-                    if failed { btn = btn.stroke(egui::Stroke::new(1.5, pal().danger)); }
-                    if ui.add_enabled(on, btn).clicked() { app.capturing = if listening { None } else { Some(a) }; }
+                    let look = if failed { Look::Outline(pal().danger) } else { Look::Plain };
+                    if ui.add_enabled_ui(on, |ui| styled(ui, &text, look, listening, egui::vec2(130.0, 32.0))).inner.clicked() { app.capturing = if listening { None } else { Some(a) }; }
                 });
             });
         }
@@ -98,10 +97,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     let s = app.snap.settings.clone();
     let mut snd = s.sounds;
     card(ui, |ui| {
-        ui.horizontal(|ui| {
-            if switch(ui, &mut snd).changed() { app.set_settings(|x| x.sounds = snd); }
-            ui.label(RichText::new(t("Activation sounds")).font(bold(15.0)));
-        });
+        if switch_row(ui, &mut snd, &t("Activation sounds"), "", None).changed() { app.set_settings(|x| x.sounds = snd); }
         if !s.sounds { return; }
         let names: Vec<_> = SOUNDS.iter().map(|n| t(n)).collect();
         for (label, on_ev, cur) in [(t("Turned on"), true, s.sound_on), (t("Turned off"), false, s.sound_off)] {

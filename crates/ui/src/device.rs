@@ -38,10 +38,10 @@ fn spinner(app: &App, ui: &mut Ui, key: &str) {
 
 pub fn audio_devices(app: &mut App, ui: &mut Ui) {
     egui::Grid::new("dev").num_columns(2).spacing(vec2(20.0, 12.0)).show(ui, |ui| {
-        ui.label(RichText::new(t("Output (headset)")).font(semi(13.5)));
+        ui.label(RichText::new(t("Output (headset)")).font(semi(14.0)));
         device_picker(app, ui, false);
         ui.end_row();
-        ui.label(RichText::new(t("Microphone")).font(semi(13.5)));
+        ui.label(RichText::new(t("Microphone")).font(semi(14.0)));
         device_picker(app, ui, true);
         ui.end_row();
     });
@@ -94,7 +94,7 @@ fn setting(app: &mut App, ui: &mut Ui, key: &str, label: &str, hint: &str, contr
         ui.vertical(|ui| {
             ui.set_width(170.0);
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(label).font(semi(13.5)));
+            ui.label(RichText::new(label).font(semi(14.0)));
             if !hint.is_empty() { ui.add(egui::Label::new(RichText::new(hint).small().color(pal().dim)).wrap()); }
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

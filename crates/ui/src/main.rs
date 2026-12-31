@@ -207,7 +207,7 @@ impl App {
     pub fn icon(&mut self, ctx: &egui::Context, pid: u32) -> Option<egui::TextureHandle> {
         self.icons.entry(pid).or_insert_with(|| {
             let (side, rgba) = icons::app_icon(pid)?;
-            Some(ctx.load_texture(format!("app{pid}"), egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba), egui::TextureOptions::LINEAR))
+            Some(ctx.load_texture(format!("app{pid}"), egui::ColorImage::from_rgba_unmultiplied([side, side], &rgba), egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))))
         }).clone()
     }
 
@@ -283,7 +283,8 @@ fn window_buttons(ctx: &egui::Context) {
         ui.horizontal(|ui| for kind in [2, 1, 0] {
             let (r, resp) = ui.allocate_exact_size(vec2(w, TITLEBAR), egui::Sense::click());
             let p = ui.painter();
-            if resp.hovered() { p.rect_filled(r, 0.0, if kind == 0 { Color32::from_rgb(196, 43, 28) } else { pal().panel2 }); }
+            let hot = if kind == 0 { Color32::from_rgb(196, 43, 28) } else { pal().panel2 };
+            p.rect_filled(r, 0.0, hot.gamma_multiply(ctx.animate_bool_with_time(resp.id, resp.hovered(), 0.12)));
             let col = if resp.hovered() && kind == 0 { Color32::WHITE } else { pal().text };
             let (c, st) = (r.center(), egui::Stroke::new(1.0, col));
             match kind {
@@ -307,12 +308,13 @@ fn window_buttons(ctx: &egui::Context) {
 fn nav_button(ui: &mut Ui, selected: bool, icon: Icon, label: &str) -> bool {
     let (r, resp) = ui.allocate_exact_size(vec2(80.0, 62.0), egui::Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, label));
+    let sel = widgets::fade(ui, resp.id.with("selected"), selected);
+    let col = pal().dim.lerp_to_gamma(theme::on_accent(pal()), sel);
+    let idle = widgets::shade(ui, &resp, pal().sidebar, pal().text);
     let p = ui.painter();
-    let col = if selected { theme::on_accent(pal()) } else { pal().dim };
-    if selected { p.rect_filled(r, CornerRadius::same(18), pal().accent); }
-    else if resp.hovered() || resp.has_focus() { p.rect_filled(r, CornerRadius::same(18), pal().panel.gamma_multiply(0.7)); }
+    p.rect_filled(r, CornerRadius::same(18), idle.lerp_to_gamma(pal().accent, sel));
     widgets::paint_icon(p, egui::pos2(r.center().x, r.min.y + 22.0), 20.0, icon, col);
-    p.text(egui::pos2(r.center().x, r.min.y + 46.0), egui::Align2::CENTER_CENTER, label, semi(12.5), col);
+    p.text(egui::pos2(r.center().x, r.min.y + 46.0), egui::Align2::CENTER_CENTER, label, semi(13.0), col);
     resp.clicked()
 }
 
@@ -324,14 +326,14 @@ fn rail(app: &mut App, ui: &mut Ui) {
             let resp = Frame::new().fill(pal().panel).corner_radius(CornerRadius::same(18)).inner_margin(10).show(ui, |ui| ui.vertical_centered(|ui| {
                 ui.set_width(58.0);
                 widgets::battery_ring(ui, st.filter(|s| s.connected).map(|s| s.battery), st.is_some_and(|s| s.charging), 46.0);
-                ui.label(RichText::new(t("Headset")).font(semi(11.5)).color(pal().dim));
+                ui.label(RichText::new(t("Headset")).font(semi(12.0)).color(pal().dim));
             })).response;
             if resp.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(h.product.replace("SteelSeries ", "")).clicked() { app.open(Tab::Device); }
             ui.add_space(8.0);
         }
         let mut on = app.snap.enabled;
         if widgets::switch(ui, &mut on).changed() { app.send(Request::SetEnabled(on)); }
-        ui.label(RichText::new(if on { t("Effects on") } else { t("Effects off") }).font(semi(11.5)).color(pal().dim));
+        ui.label(RichText::new(if on { t("Effects on") } else { t("Effects off") }).font(semi(12.0)).color(pal().dim));
         ui.add_space(12.0);
     }));
     ui.vertical_centered(|ui| {
@@ -378,15 +380,15 @@ fn banners(app: &mut App, ui: &mut Ui) {
     let ws: Vec<String> = app.snap.warnings.iter().filter(|w| !app.dismissed.contains(w)).cloned().collect();
     for w in ws {
         banner(ui, pal().warn, &w, |ui| {
-            if ui.button("✕").clicked() { app.dismissed.push(w.clone()); }
-            if app.snap.driver.backend == ogg_core::ipc::Backend::Missing && ui.button(t("Set up driver")).clicked() {
+            if widgets::button(ui, "✕").clicked() { app.dismissed.push(w.clone()); }
+            if app.snap.driver.backend == ogg_core::ipc::Backend::Missing && widgets::button(ui, t("Set up driver")).clicked() {
                 app.setup = Some(setup::Wizard::only(setup::Step::Driver));
             }
         });
     }
     if app.client.is_none() {
         banner(ui, pal().danger, &t("The OpenGG engine is not running."), |ui| {
-            if ui.button(t("Start it")).clicked() { app.client = Client::connect(); app.poll(true); }
+            if widgets::button(ui, t("Start it")).clicked() { app.client = Client::connect(); app.poll(true); }
         });
     }
 }
@@ -416,13 +418,13 @@ fn overlays(app: &mut App, ctx: &egui::Context) {
             let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)); // before focus is taken back
             r.request_focus();
             ui.horizontal(|ui| {
-                if (ui.button(t("Save")).clicked() || enter) && !text.trim().is_empty() {
+                if (widgets::button(ui, t("Save")).clicked() || enter) && !text.trim().is_empty() {
                     keep = false;
                     if let (Some(p), Some(c)) = (app.preset.clone(), app.page_channel()) {
                         app.send(if save_as { Request::SavePresetAs { channel: c, name: text.trim().into(), data: p.data } } else { Request::RenamePreset { id: p.id, name: text.trim().into() } });
                     }
                 }
-                if ui.button(t("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) { keep = false; }
+                if widgets::button(ui, t("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) { keep = false; }
             });
         });
         if keep { app.naming = Some((save_as, text)); }
@@ -434,7 +436,7 @@ fn overlays(app: &mut App, ctx: &egui::Context) {
             egui::Area::new(egui::Id::unique("toast")).anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -24.0)).show(ctx, |ui| {
                 Frame::new().fill(pal().panel2).corner_radius(CornerRadius::same(8)).inner_margin(12).show(ui, |ui| ui.horizontal(|ui| {
                     ui.label(msg.as_str());
-                    if undo && ui.button(RichText::new(t("Undo")).font(semi(13.0)).color(pal().accent)).on_hover_text("Ctrl+Z").clicked() { app.undo_last(); }
+                    if undo && widgets::styled(ui, &t("Undo"), widgets::Look::Soft, false, vec2(0.0, 32.0)).on_hover_text("Ctrl+Z").clicked() { app.undo_last(); }
                 }));
             });
             ctx.request_repaint_after(Duration::from_millis(250));
