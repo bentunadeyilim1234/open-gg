@@ -41,7 +41,7 @@ jobs:
   build:
     runs-on: windows-latest
     env:
-      PROFILE: release
+      PROFILE: ${{ github.event_name == 'pull_request' && 'fast' || 'release' }}
     outputs:
       version: ${{ steps.package.outputs.version }}
     steps:

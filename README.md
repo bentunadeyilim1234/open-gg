@@ -66,7 +66,7 @@ over 30 s; memory is private bytes summed over all of the app's processes.
 
 | | SteelSeries GG (Sonar on) | OpenGG |
 |---|---|---|
-| Install size | 1.3 GB | 52 MB (two exes) |
+| Install size | 1.3 GB | 53 MB (two exes) |
 | Processes, in the tray / window open | 5 / 13 | 1 / 2 |
 | Memory, in the tray | 341 MB | 25 MB |
 | Memory, window open | 839 MB | 117 MB |
