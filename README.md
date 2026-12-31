@@ -35,13 +35,16 @@ native Rust app that uses a few megabytes of memory instead of a browser runtime
 
 ## Screenshots
 
-| Mixer | Equalizer |
-|---|---|
-| ![Mixer](docs/screenshots/mixer.png) | ![Equalizer](docs/screenshots/equalizer.png) |
-| **Microphone** | **Headset** |
-| ![Microphone](docs/screenshots/microphone.png) | ![Headset](docs/screenshots/headset.png) |
-| **Settings** | **Setup: choosing a driver** |
-| ![Settings](docs/screenshots/settings.png) | ![Setup](docs/screenshots/setup-driver.png) |
+| | Light | Dark |
+|---|---|---|
+| **Mixer** | ![Mixer, light theme](docs/screenshots/mixer-light.png) | ![Mixer, dark theme](docs/screenshots/mixer-dark.png) |
+| **Equalizer** | ![Equalizer, light theme](docs/screenshots/equalizer-light.png) | ![Equalizer, dark theme](docs/screenshots/equalizer-dark.png) |
+| **Microphone** | ![Microphone, light theme](docs/screenshots/microphone-light.png) | ![Microphone, dark theme](docs/screenshots/microphone-dark.png) |
+| **Headset** | ![Headset, light theme](docs/screenshots/headset-light.png) | ![Headset, dark theme](docs/screenshots/headset-dark.png) |
+| **Settings** | ![Settings, light theme](docs/screenshots/settings-light.png) | ![Settings, dark theme](docs/screenshots/settings-dark.png) |
+| **Setup: choosing a driver** | ![Setup: choosing a driver, light theme](docs/screenshots/setup-driver-light.png) | ![Setup: choosing a driver, dark theme](docs/screenshots/setup-driver-dark.png) |
+
+Taken with sample data.
 
 ## Status
 
