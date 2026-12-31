@@ -113,12 +113,13 @@ cargo build --workspace --release
 .\target\release\open-gg-engine.exe
 ```
 
-Every push to `main` builds a release on GitHub Actions: the version is the workspace version's major.minor
+Every push to `main` tests and builds a release on GitHub Actions: the version is the workspace version's major.minor
 plus the build number (`0.1.<run>`), and the zip is attached to a `v0.1.<run>` release with notes generated
 from the commits. The app's update check finds it from there.
 
-For day-to-day work use the `fast` profile: the same optimizations without whole-program LTO, so a rebuild
-after a small change takes seconds instead of minutes. Releases and CI's `Build` step use `release`.
+For day-to-day work use the `fast` profile: the same optimizations without LTO, so a rebuild after a small
+change takes seconds instead of minutes. CI tests and builds pull requests with it; releases use `release`
+(thin LTO).
 
 ```powershell
 cargo build --workspace --profile fast
